@@ -1,6 +1,6 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/helper/json_helper.dart';
+import 'package:flutter_application_1/methods/api.dart';
 import 'package:flutter_application_1/models/monitoring_model.dart';
 import 'package:flutter_application_1/services/monitoring_service.dart';
 
@@ -13,46 +13,54 @@ class MonitoringScreen extends StatefulWidget {
 
 class _MonitoringScreenState extends State<MonitoringScreen> {
   final _service = MonitoringService();
-  List<MonitoringZona> _zona = [];
-  bool _memuat = true;
+  MonitoringZona? _zona;
+  List<TitikSensor> _riwayat = [];
+  bool _loading = true;
   String? _error;
-  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _muat();
-    _timer = Timer.periodic(
-        const Duration(seconds: 15), (_) => _muat(senyap: true));
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _muat({bool senyap = false}) async {
-    if (!senyap) {
-      setState(() {
-        _memuat = true;
-        _error = null;
-      });
-    }
+  Future<void> _muat() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final data = await _service.semuaZona();
+      final data = await _service.ringkasanUtama();
+      List<TitikSensor> grafik = [];
+      if (data != null) {
+        grafik = await _service.riwayatSensor(data.zonaId, jam: 24);
+      }
       if (!mounted) return;
       setState(() {
         _zona = data;
-        _error = null;
-        _memuat = false;
+        _riwayat = grafik;
+        _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        if (!senyap || _zona.isEmpty) _error = bersihkanError(e);
-        _memuat = false;
+        _error = bersihkanError(e);
+        _loading = false;
       });
+    }
+  }
+
+  Future<void> _bukaAturOtomasi(MonitoringZona z) async {
+    final disimpan = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _SheetOtomasi(zona: z),
+    );
+    if (disimpan == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pengaturan ambang batas otomasi disimpan')),
+      );
+      _muat();
     }
   }
 
@@ -63,17 +71,20 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
       appBar: AppBar(
         backgroundColor: Colors.green[700],
         foregroundColor: Colors.white,
-        title: const Text('Monitoring Lingkungan'),
+        title: const Text('Monitoring & Otomasi'),
       ),
-      body: _isi(),
+      body: RefreshIndicator(
+        onRefresh: _muat,
+        child: _body(),
+      ),
     );
   }
 
-  Widget _isi() {
-    if (_memuat && _zona.isEmpty) {
+  Widget _body() {
+    if (_loading && _zona == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error != null && _zona.isEmpty) {
+    if (_error != null && _zona == null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -88,204 +99,302 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
         ),
       );
     }
-    if (_zona.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Belum ada zona. Tambahkan zona lewat menu Data Tanaman.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
+    if (_zona == null) {
+      return const Center(child: Text('Belum ada data tanaman / zona'));
     }
-    return RefreshIndicator(
-      onRefresh: _muat,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        itemCount: _zona.length,
-        itemBuilder: (_, i) => _kartuZona(_zona[i]),
-      ),
-    );
-  }
 
-  Widget _kartuZona(MonitoringZona z) {
+    final z = _zona!;
     final s = z.sensor;
-    final tanamanUtama = z.tanaman.isNotEmpty ? z.tanaman.first : null;
-    final namaTanaman = tanamanUtama?.nama ?? 'Tanaman belum ditentukan';
-    final kategori = tanamanUtama?.kategori;
-    final infoTanaman = [
-      if (kategori != null && kategori.isNotEmpty) kategori,
-      namaTanaman,
-    ].join(' • ');
+    final jumlahBaris =
+        z.tanaman.isNotEmpty ? z.tanaman.length : z.sampel.length;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      elevation: 0.5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(z.namaZona,
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
-            _chipStatus(z.status),
-          ]),
-          const SizedBox(height: 6),
-          Text(infoTanaman, style: TextStyle(color: Colors.green[800], fontWeight: FontWeight.w600)),
-          Text('${z.jumlahTanaman} tanaman terdaftar • ${z.sampel.length} titik sampel',
-              style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-          const Divider(height: 22),
-          if (s == null)
-            Text('Belum ada data dari alat', style: TextStyle(color: Colors.grey[600]))
-          else ...[
-            Row(children: [
-              Expanded(child: _metrik(Icons.thermostat, 'Suhu udara', s.suhu, '°C')),
-              Expanded(child: _metrik(Icons.cloud, 'Kelembapan udara', s.kelembapanUdara, '%')),
-            ]),
-            const SizedBox(height: 12),
-            _metrik(Icons.water_drop, 'Kelembapan tanah rata-rata', s.kelembapanTanah, '%'),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                minHeight: 8,
-                value: ((s.kelembapanTanah ?? 0) / 100).clamp(0.0, 1.0),
-                backgroundColor: Colors.grey[200],
-                color: _warnaStatus(z.status),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text('Grafik kelembapan tanah 24 jam terakhir (rata-rata zona)',
-                style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-            const SizedBox(height: 4),
-            SizedBox(height: 70, child: _GrafikTanah(
-              key: ValueKey('${z.zonaId}-${s.waktu}'),
-              zonaId: z.zonaId, warna: _warnaStatus(z.status))),
-            const SizedBox(height: 6),
-            Text('Data terakhir: ${formatWaktu(s.waktu)}',
-                style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-          ],
-          const SizedBox(height: 14),
-          _judulBagian('Detail sampel sensor'),
-          if (z.sampel.isEmpty)
-            Text('Belum ada data sampel sensor', style: TextStyle(fontSize: 12, color: Colors.grey[600]))
-          else
-            ...z.sampel.map((sample) => _kartuSampel(sample, z)),
-          const SizedBox(height: 12),
-          _judulBagian('Informasi otomasi'),
-          _informasiOtomasi(z),
-          const SizedBox(height: 10),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            _label(z.otomatisAktif ? 'Otomatis aktif' : 'Otomatis nonaktif',
-                z.otomatisAktif ? Colors.green : Colors.grey),
-            if (z.perintahAktif != null)
-              _label(z.perintahAktif!.menunggu ? 'Menunggu alat' : 'Sedang menyiram', Colors.blue),
-          ]),
-        ]),
-      ),
-    );
-  }
-
-  Widget _judulBagian(String teks) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(teks, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-      );
-
-  Widget _kartuSampel(SampelSensorData sample, MonitoringZona z) {
-    final nilai = sample.kelembapanTanah;
-    var status = 'Data kosong';
-    var warna = Colors.grey;
-    if (nilai != null) {
-      if (z.batasKelembapanMin != null && nilai < z.batasKelembapanMin!) {
-        status = 'Kering';
-        warna = Colors.orange;
-      } else if (z.batasKelembapanMaks != null && nilai > z.batasKelembapanMaks!) {
-        status = 'Basah';
-        warna = Colors.blue;
-      } else {
-        status = 'Normal';
-        warna = Colors.green;
-      }
-    }
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey.shade200),
-        borderRadius: BorderRadius.circular(10),
-        color: Colors.grey.shade50,
-      ),
-      child: Column(children: [
-        Row(children: [
-          Expanded(child: Text(sample.nama, style: const TextStyle(fontWeight: FontWeight.w600))),
-          _label(status, warna),
-        ]),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: _metrik(Icons.water_drop, 'Kelembapan tanah', nilai, '%')),
-          Expanded(child: _metrik(Icons.science, 'pH tanah', sample.phTanah, '')),
-        ]),
-      ]),
-    );
-  }
-
-  Widget _informasiOtomasi(MonitoringZona z) {
-    final info = <String, String>{
-      'Ambang penyiraman': z.batasKelembapanMin == null ? '-' : '${z.batasKelembapanMin!.toStringAsFixed(0)}%',
-      'Batas maksimum': z.batasKelembapanMaks == null ? '-' : '${z.batasKelembapanMaks!.toStringAsFixed(0)}%',
-      'Durasi': z.durasiDetik == null ? '-' : '${z.durasiDetik} detik',
-      'Jeda': z.jedaMenit == null ? '-' : '${z.jedaMenit} menit',
-      'Metode': 'Sprinkler dari atas',
-    };
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(10)),
-      child: Column(children: info.entries.map((e) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(children: [
-          Expanded(child: Text(e.key, style: TextStyle(fontSize: 12, color: Colors.grey[700]))),
-          Text(e.value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-        ]),
-      )).toList()),
-    );
-  }
-
-  Widget _metrik(IconData icon, String label, double? nilai, String satuan) {
-    return Row(
+    return ListView(
+      padding: const EdgeInsets.all(16),
       children: [
-        Icon(icon, size: 22, color: Colors.teal[600]),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-              Text(
-                nilai == null ? '-' : '${nilai.toStringAsFixed(1)} $satuan',
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-            ],
+        Card(
+          elevation: 0.5,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header Jenis Tanaman
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            z.jenisTanaman,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${z.jumlahTanaman} tanaman terdaftar • ${z.sampel.length} titik sensor',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.green[700],
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _chipStatus(z.status),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // Sensor Udara Lingkungan
+                const Text(
+                  'Sensor Lingkungan Udara',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _metrik(
+                        Icons.thermostat,
+                        s?.suhu,
+                        '°C',
+                        'Suhu udara',
+                      ),
+                    ),
+                    Expanded(
+                      child: _metrik(
+                        Icons.cloud,
+                        s?.kelembapanUdara,
+                        '%',
+                        'Kelembapan udara',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Data terakhir: ${formatWaktu(s?.waktu)}',
+                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                ),
+                const Divider(height: 24),
+
+                // Detail per 1 Tanaman (bukan rata-rata)
+                const Text(
+                  'Detail Sensor per 1 Tanaman',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                if (jumlahBaris == 0)
+                  Text(
+                    'Belum ada tanaman terdaftar atau data sampel sensor.',
+                    style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                  )
+                else
+                  ...List.generate(jumlahBaris, (idx) {
+                    final t = idx < z.tanaman.length ? z.tanaman[idx] : null;
+                    final sample = idx < z.sampel.length ? z.sampel[idx] : null;
+                    return _kartuPerTanaman(idx, t, sample, z);
+                  }),
+
+                const Divider(height: 24),
+
+                // Informasi & Pengaturan Ambang Batas Otomasi
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Informasi & Ambang Batas Otomasi',
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _bukaAturOtomasi(z),
+                      icon: const Icon(Icons.tune, size: 18),
+                      label: const Text('Atur'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[100],
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    children: [
+                      _barisInfo(
+                        'Status Otomatis',
+                        z.otomatisAktif ? 'AKTIF' : 'NONAKTIF',
+                      ),
+                      _barisInfo(
+                        'Ambang penyiraman (Min)',
+                        z.batasKelembapanMin == null
+                            ? 'Belum diatur'
+                            : '${z.batasKelembapanMin!.toStringAsFixed(0)}%',
+                      ),
+                      _barisInfo(
+                        'Batas maksimum (Stop)',
+                        z.batasKelembapanMaks == null
+                            ? 'Belum diatur'
+                            : '${z.batasKelembapanMaks!.toStringAsFixed(0)}%',
+                      ),
+                      _barisInfo(
+                        'Durasi siram otomatis',
+                        z.durasiDetik == null
+                            ? 'Belum diatur'
+                            : '${z.durasiDetik} detik',
+                      ),
+                      _barisInfo(
+                        'Jeda antar siram',
+                        z.jedaMenit == null
+                            ? 'Belum diatur'
+                            : '${z.jedaMenit} menit',
+                      ),
+                    ],
+                  ),
+                ),
+                if (_riwayat.length >= 2) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Tercatat ${_riwayat.length} titik riwayat sensor dalam 24 jam terakhir.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ],
     );
   }
 
-  Color _warnaStatus(String status) {
-    switch (status) {
-      case 'kering':
-        return Colors.orange;
-      case 'basah':
-        return Colors.blue;
-      case 'offline':
-        return Colors.grey;
-      default:
-        return Colors.green;
+  Widget _kartuPerTanaman(
+    int idx,
+    TanamanRingkas? t,
+    SampelPot? sample,
+    MonitoringZona z,
+  ) {
+    final s = z.sensor;
+    final double? nilai =
+        sample?.kelembapanTanah ?? (idx == 0 ? s?.kelembapanTanah : null);
+    final double? ph = sample?.phTanah ?? (idx == 0 ? s?.phTanah : null);
+
+    String statusPot = 'Menunggu sensor';
+    Color warnaPot = Colors.grey;
+    if (nilai != null) {
+      if (z.batasKelembapanMin != null && nilai < z.batasKelembapanMin!) {
+        statusPot = 'Kering (< ${z.batasKelembapanMin!.toStringAsFixed(0)}%)';
+        warnaPot = Colors.orange;
+      } else if (z.batasKelembapanMaks != null &&
+          nilai > z.batasKelembapanMaks!) {
+        statusPot = 'Basah (> ${z.batasKelembapanMaks!.toStringAsFixed(0)}%)';
+        warnaPot = Colors.blue;
+      } else {
+        statusPot = 'Ideal';
+        warnaPot = Colors.green;
+      }
     }
+
+    final judul = t != null
+        ? 'Tanaman ${idx + 1}: ${t.nama}'
+        : (sample?.nama.isNotEmpty == true ? sample!.nama : 'Pot ${idx + 1}');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey[100],
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  judul,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: warnaPot.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  statusPot,
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: warnaPot),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _metrik(
+                    Icons.water_drop, nilai, '%', 'Kelembapan tanah'),
+              ),
+              Expanded(
+                child: _metrik(Icons.science, ph, '', 'pH tanah'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _metrik(IconData icon, double? val, String unit, String label) {
+    return Row(
+      children: [
+        Icon(icon, color: Colors.teal[700], size: 22),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              val == null ? '-' : '${val.toStringAsFixed(1)} $unit'.trim(),
+              style:
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            ),
+            Text(label,
+                style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _barisInfo(String kiri, String kanan) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+              child: Text(kiri,
+                  style: TextStyle(fontSize: 12, color: Colors.grey[700]))),
+          Text(kanan,
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
   }
 
   Widget _chipStatus(String status) {
@@ -295,91 +404,177 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
       'basah': 'Terlalu basah',
       'offline': 'Alat offline',
     };
-    return _label(teks[status] ?? status, _warnaStatus(status));
-  }
-
-  Widget _label(String teks, Color warna) {
+    final warna = status == 'kering'
+        ? Colors.orange
+        : (status == 'basah'
+            ? Colors.blue
+            : (status == 'offline' ? Colors.grey : Colors.green));
     return Container(
-      margin: const EdgeInsets.only(right: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: warna.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(teks,
-          style: TextStyle(
-              fontSize: 11, fontWeight: FontWeight.bold, color: warna)),
+      child: Text(
+        teks[status] ?? status,
+        style: TextStyle(
+            fontSize: 11, fontWeight: FontWeight.bold, color: warna),
+      ),
     );
   }
 }
 
-// Grafik garis sederhana kelembapan tanah (skala 0-100%)
-class _GrafikTanah extends StatefulWidget {
-  final int zonaId;
-  final Color warna;
-  const _GrafikTanah({super.key, required this.zonaId, required this.warna});
+// Bottom Sheet Pengaturan Ambang Batas Penyiraman Otomatis
+class _SheetOtomasi extends StatefulWidget {
+  final MonitoringZona zona;
+  const _SheetOtomasi({required this.zona});
 
   @override
-  State<_GrafikTanah> createState() => _GrafikTanahState();
+  State<_SheetOtomasi> createState() => _SheetOtomasiState();
 }
 
-class _GrafikTanahState extends State<_GrafikTanah> {
-  List<double> _nilai = [];
+class _SheetOtomasiState extends State<_SheetOtomasi> {
+  late bool _aktif;
+  late double _minKelembapan;
+  late double _maksKelembapan;
+  late double _durasiDetik;
+  late double _jedaMenit;
+  bool _menyimpan = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _muat();
+    _aktif = widget.zona.otomatisAktif;
+    _minKelembapan = (widget.zona.batasKelembapanMin ?? 40).clamp(10, 80);
+    _maksKelembapan = (widget.zona.batasKelembapanMaks ?? 75).clamp(20, 95);
+    _durasiDetik = (widget.zona.durasiDetik ?? 15).toDouble().clamp(5, 120);
+    _jedaMenit = (widget.zona.jedaMenit ?? 60).toDouble().clamp(5, 720);
   }
 
-  Future<void> _muat() async {
+  Future<void> _simpan() async {
+    setState(() {
+      _menyimpan = true;
+      _error = null;
+    });
     try {
-      final data = await MonitoringService().riwayatSensor(widget.zonaId);
+      final res = await API().putRequest(
+        route: '/zona/${widget.zona.zonaId}/otomasi',
+        data: {
+          'otomatis_aktif': _aktif,
+          'batas_kelembapan_min': _minKelembapan.round(),
+          'batas_kelembapan_maks': _maksKelembapan.round(),
+          'durasi_detik': _durasiDetik.round(),
+          'jeda_menit': _jedaMenit.round(),
+        },
+      );
+      final body = decodeBody(res.body);
+      if (res.statusCode == 200) {
+        if (mounted) Navigator.pop(context, true);
+      } else {
+        setState(() {
+          _menyimpan = false;
+          _error = parseApiError(body, 'Gagal menyimpan pengaturan otomasi');
+        });
+      }
+    } catch (e) {
       if (!mounted) return;
-      setState(() => _nilai = data.map((e) => e.kelembapanTanah).toList());
-    } catch (_) {}
+      setState(() {
+        _menyimpan = false;
+        _error = bersihkanError(e);
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_nilai.length < 2) {
-      return Center(
-        child: Text('Data grafik belum cukup',
-            style: TextStyle(fontSize: 11, color: Colors.grey[500])),
-      );
-    }
-    return CustomPaint(
-      size: Size.infinite,
-      painter: _SparklinePainter(_nilai, widget.warna),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Atur Ambang Batas Penyiraman Otomatis',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Aktifkan Penyiraman Otomatis'),
+              subtitle: const Text(
+                  'Pompa menyala otomatis jika kelembapan tanah di bawah ambang minimum'),
+              value: _aktif,
+              onChanged: (v) => setState(() => _aktif = v),
+            ),
+            const Divider(),
+            Text(
+                'Ambang Minimum Siram: ${_minKelembapan.round()}% (Mulai siram jika < ${_minKelembapan.round()}%)'),
+            Slider(
+              value: _minKelembapan,
+              min: 10,
+              max: 80,
+              divisions: 70,
+              onChanged: (v) {
+                setState(() {
+                  _minKelembapan = v;
+                  if (_maksKelembapan <= _minKelembapan) {
+                    _maksKelembapan = (_minKelembapan + 10).clamp(20, 95);
+                  }
+                });
+              },
+            ),
+            Text(
+                'Batas Maksimum Kelembapan: ${_maksKelembapan.round()}% (Berhenti/aman jika > ${_maksKelembapan.round()}%)'),
+            Slider(
+              value: _maksKelembapan,
+              min: 20,
+              max: 95,
+              divisions: 75,
+              onChanged: (v) {
+                if (v > _minKelembapan) {
+                  setState(() => _maksKelembapan = v);
+                }
+              },
+            ),
+            Text('Durasi Siram Otomatis: ${_durasiDetik.round()} detik'),
+            Slider(
+              value: _durasiDetik,
+              min: 5,
+              max: 120,
+              divisions: 23,
+              onChanged: (v) => setState(() => _durasiDetik = v),
+            ),
+            Text('Jeda Antar Penyiraman: ${_jedaMenit.round()} menit'),
+            Slider(
+              value: _jedaMenit,
+              min: 5,
+              max: 720,
+              divisions: 143,
+              onChanged: (v) => setState(() => _jedaMenit = v),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(_error!, style: const TextStyle(color: Colors.red)),
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green[700],
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _menyimpan ? null : _simpan,
+                icon: const Icon(Icons.save),
+                label: Text(_menyimpan ? 'Menyimpan...' : 'Simpan Pengaturan'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
-}
-
-class _SparklinePainter extends CustomPainter {
-  final List<double> nilai;
-  final Color warna;
-  _SparklinePainter(this.nilai, this.warna);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final garis = Paint()
-      ..color = warna
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke
-      ..strokeJoin = StrokeJoin.round;
-    final path = Path();
-    for (var i = 0; i < nilai.length; i++) {
-      final x = size.width * i / (nilai.length - 1);
-      final y = size.height * (1 - nilai[i].clamp(0, 100) / 100);
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    canvas.drawPath(path, garis);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SparklinePainter old) => old.nilai != nilai;
 }

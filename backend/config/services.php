@@ -33,9 +33,16 @@ return [
    'deteksi' => [
     'provider' => env('DETEKSI_PROVIDER', 'gemini'),
     ],
-    'gemini' => [
-    'key'   => env('GEMINI_API_KEY'),
-    'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
-],
+   'gemini' => [
+        'key'   => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+    ],
+
+    'roboflow' => [
+        'key'        => env('ROBOFLOW_API_KEY'),
+        'model_id'   => env('ROBOFLOW_MODEL_ID', 'floracare-danr2/1'),
+        'confidence' => env('ROBOFLOW_CONFIDENCE', 50),
+    ],
+
 
 ];

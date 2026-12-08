@@ -14,64 +14,106 @@ use App\Http\Controllers\Api\PenyiramanController;
 use App\Http\Controllers\Api\PerangkatApiController;
 use App\Http\Middleware\AuthPerangkat;
 
-// Rute publik (tanpa token)
+// ======================================================
+// RUTE PUBLIK (TANPA TOKEN)
+// ======================================================
+
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
 
-// Rute yang wajib memakai token (Bearer Token Sanctum)
+
+// ======================================================
+// RUTE YANG WAJIB MENGGUNAKAN TOKEN SANCTUM
+// ======================================================
+
 Route::middleware('auth:sanctum')->group(function () {
 
-    // Cek sesi aktif & logout
+    // Cek sesi aktif
     Route::get('/user', function (Request $request) {
         return response()->json([
             'status' => 200,
-            'user'   => $request->user(),
+            'user'  => $request->user(),
         ], 200);
     });
+
+    // Logout
     Route::post('/logout', [AuthController::class, 'logout']);
 
-    // CRUD kategori, zona, tanaman:
-    // GET /api/{resource} (index), POST (store), GET /{id} (show),
-    // PUT /{id} (update), DELETE /{id} (destroy)
+
+    // ==================================================
+    // CRUD KATEGORI, ZONA, TANAMAN, DAN SAMPEL SENSOR
+    // ==================================================
+
     Route::apiResource('kategori', KategoriController::class);
     Route::apiResource('zona', ZonaController::class);
     Route::apiResource('tanaman', TanamanController::class);
-    Route::apiResource('sampel-sensor', SampelSensorController::class);\n    Route::apiResource('sampel-sensor', SampelSensorController::class);
+    Route::apiResource('sampel-sensor', SampelSensorController::class);
 
-    // Deteksi penyakit/hama:
-    // POST   /api/deteksi-penyakit        -> store   (kirim foto, maks 10x/menit per user)
-    // GET    /api/deteksi-penyakit        -> index   (riwayat, bisa ?tanaman_id= & ?status_kondisi=)
-    // GET    /api/deteksi-penyakit/{id}   -> show    (detail)
-    // PUT    /api/deteksi-penyakit/{id}   -> update  (sudah_ditangani, catatan)
-    // DELETE /api/deteksi-penyakit/{id}   -> destroy (hapus)
+
+    // ==================================================
+    // DETEKSI PENYAKIT / HAMA
+    // ==================================================
+
+    // POST deteksi penyakit (maksimal 10 kali per menit)
     Route::post('deteksi-penyakit', [DeteksiPenyakitController::class, 'store'])
         ->middleware('throttle:10,1');
+
+    // CRUD riwayat deteksi selain store
     Route::apiResource('deteksi-penyakit', DeteksiPenyakitController::class)
         ->except(['store']);
 
-        // Monitoring lingkungan
-        // Monitoring & kontrol penyiraman
+
+    // ==================================================
+    // MONITORING LINGKUNGAN
+    // ==================================================
+
+    // Ringkasan monitoring seluruh zona
     Route::get('monitoring', [MonitoringController::class, 'ringkasan']);
 
+
+    // ==================================================
+    // MONITORING DAN KONTROL PER ZONA
+    // ==================================================
+
     Route::prefix('zona/{zona}')->group(function () {
+
+        // Monitoring
         Route::get('monitoring', [MonitoringController::class, 'terbaru']);
         Route::get('monitoring/riwayat', [MonitoringController::class, 'riwayat']);
 
+        // Penyiraman manual dan otomasi
         Route::post('siram', [PenyiramanController::class, 'siram']);
         Route::get('otomasi', [PenyiramanController::class, 'otomasi']);
         Route::put('otomasi', [PenyiramanController::class, 'ubahOtomasi']);
+
+        // Riwayat penyiraman
         Route::get('riwayat-penyiraman', [PenyiramanController::class, 'riwayat']);
 
-        Route::apiResource('jadwal', JadwalController::class)->except('show');
+        // Jadwal penyiraman
+        Route::apiResource('jadwal', JadwalController::class)
+            ->except(['show']);
     });
 
+
+    // ==================================================
+    // PEMBATALAN PERINTAH
+    // ==================================================
+
     Route::post('perintah/{perintah}/batal', [PenyiramanController::class, 'batal']);
-    // Rute untuk alat (ESP32), autentikasi lewat header X-Device-Token
-Route::middleware([AuthPerangkat::class, 'throttle:120,1'])
-    ->prefix('perangkat')
-    ->group(function () {
-        Route::post('data-sensor', [PerangkatApiController::class, 'kirimData']);
-        Route::get('perintah', [PerangkatApiController::class, 'ambilPerintah']);
-        Route::post('perintah/{perintah}/selesai', [PerangkatApiController::class, 'selesai']);
-    });
+
+
+    // ==================================================
+    // API PERANGKAT ESP32
+    // AUTENTIKASI MENGGUNAKAN X-DEVICE-TOKEN
+    // ==================================================
+
+   Route::middleware([AuthPerangkat::class, 'throttle:120,1'])
+        ->prefix('perangkat')
+        ->group(function () {
+            Route::post('data-sensor', [PerangkatApiController::class, 'kirimData']);
+            Route::post('upload-foto', [PerangkatApiController::class, 'uploadFoto']);
+            Route::get('perintah', [PerangkatApiController::class, 'ambilPerintah']);
+            Route::post('perintah/{perintah}/selesai', [PerangkatApiController::class, 'selesai']);
+        });
+
 });

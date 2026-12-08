@@ -6,14 +6,15 @@ import '../../services/deteksi_penyakit_service.dart';
 import 'riwayat_deteksi_screen.dart';
 
 class ScanDeteksiScreen extends StatefulWidget {
-  /// Opsional. Kosong = foto bebas (AI mengenali sendiri jenis tanamannya).
   final int? tanamanId;
   final String? namaTanaman;
+  final DeteksiPenyakit? temuanAwal;
 
   const ScanDeteksiScreen({
     super.key,
     this.tanamanId,
     this.namaTanaman,
+    this.temuanAwal,
   });
 
   @override
@@ -28,6 +29,14 @@ class _ScanDeteksiScreenState extends State<ScanDeteksiScreen> {
   DeteksiPenyakit? _hasil;
   bool _loading = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.temuanAwal != null) {
+      _hasil = widget.temuanAwal;
+    }
+  }
 
   Future<void> _ambilFoto(ImageSource sumber) async {
     final x = await _picker.pickImage(
@@ -108,17 +117,26 @@ class _ScanDeteksiScreenState extends State<ScanDeteksiScreen> {
                 border: Border.all(color: Colors.grey.shade300),
               ),
               clipBehavior: Clip.antiAlias,
-              child: _foto == null
-                  ? Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.local_florist,
-                            size: 48, color: Colors.grey.shade500),
-                        const SizedBox(height: 8),
-                        const Text('Foto tanaman apa saja, dekat dan fokus'),
-                      ],
-                    )
-                  : Image.file(_foto!, fit: BoxFit.cover),
+              child: _foto != null
+                  ? Image.file(_foto!, fit: BoxFit.cover)
+                  : (_hasil != null && _hasil!.fotoUrl.isNotEmpty)
+                      ? Image.network(
+                          _hasil!.fotoUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Center(
+                            child: Icon(Icons.broken_image, size: 48),
+                          ),
+                        )
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.local_florist,
+                                size: 48, color: Colors.grey.shade500),
+                            const SizedBox(height: 8),
+                            const Text(
+                                'Foto tanaman apa saja, dekat dan fokus'),
+                          ],
+                        ),
             ),
           ),
           const SizedBox(height: 12),
@@ -129,7 +147,9 @@ class _ScanDeteksiScreenState extends State<ScanDeteksiScreen> {
                   onPressed:
                       _loading ? null : () => _ambilFoto(ImageSource.camera),
                   icon: const Icon(Icons.camera_alt),
-                  label: const Text('Kamera'),
+                  label: Text(_hasil != null && _hasil!.dariEsp32
+                      ? 'Verifikasi Kamera HP'
+                      : 'Kamera'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -221,6 +241,37 @@ class _KartuHasil extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: hasil.dariEsp32
+                    ? Colors.deepPurple.withValues(alpha: 0.12)
+                    : Colors.teal.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    hasil.dariEsp32 ? Icons.videocam : Icons.smartphone,
+                    size: 15,
+                    color: hasil.dariEsp32 ? Colors.deepPurple : Colors.teal,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    hasil.dariEsp32
+                        ? 'Deteksi Otomatis · ESP32-CAM'
+                        : 'Pemindaian Manual · Kamera HP',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: hasil.dariEsp32 ? Colors.deepPurple : Colors.teal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             if (hasil.namaTanamanTerdeteksi != null &&
                 hasil.namaTanamanTerdeteksi!.isNotEmpty) ...[
               Row(

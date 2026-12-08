@@ -13,7 +13,7 @@ class DeteksiPenyakit extends Model
         'user_id', 'tanaman_id', 'nama_tanaman_terdeteksi', 'foto',
         'hasil_klasifikasi', 'jenis_masalah', 'tingkat_keyakinan',
         'status_kondisi', 'saran_penanganan', 'sudah_ditangani',
-        'catatan', 'provider',
+        'catatan', 'provider', 'sumber',
     ];
 
     protected $casts = [
