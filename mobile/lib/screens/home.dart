@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_application_1/helper/app_colors.dart';
 import 'package:flutter_application_1/helper/json_helper.dart';
+import 'package:flutter_application_1/helper/ui_helper.dart';
 import 'package:flutter_application_1/methods/api.dart';
 import 'package:flutter_application_1/models/monitoring_model.dart';
 import 'package:flutter_application_1/screens/auth/login.dart';
@@ -11,6 +14,9 @@ import 'package:flutter_application_1/screens/monitoring/monitoring_screen.dart'
 import 'package:flutter_application_1/screens/tanaman/tanaman_list_page.dart';
 import 'package:flutter_application_1/services/monitoring_service.dart';
 import 'package:flutter_application_1/services/penyiraman_service.dart';
+import 'package:flutter_application_1/widget/section_card.dart';
+import 'package:flutter_application_1/widget/sensor_tile.dart';
+import 'package:flutter_application_1/widget/status_badge.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -20,6 +26,7 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _monitoring = MonitoringService();
   String namaPengguna = '';
   String emailPengguna = '';
@@ -27,6 +34,8 @@ class _HomeState extends State<Home> {
   bool _memuat = true;
   String? _error;
   Timer? _timer;
+
+  // ───────────────────────── Logika (tidak diubah) ─────────────────────────
 
   @override
   void initState() {
@@ -44,7 +53,7 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> _muatPengguna() async {
-    SharedPreferences preferences = await SharedPreferences.getInstance();
+    final preferences = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
       namaPengguna = preferences.getString('name') ?? 'Petani';
@@ -82,30 +91,27 @@ class _HomeState extends State<Home> {
     } catch (e) {
       debugPrint("Error logout server: $e");
     }
-    SharedPreferences preferences = await SharedPreferences.getInstance();
+    final preferences = await SharedPreferences.getInstance();
     await preferences.clear();
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (context) => const Login()),
-    );
+    Navigator.of(context).pushReplacement(fadeRoute(const Login()));
   }
 
   void _konfirmasiLogout() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Keluar Akun'),
-        content: const Text('Apakah Anda yakin ingin keluar?'),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Keluar dari akun?'),
+        content: const Text('Kamu perlu masuk lagi untuk memantau tanaman.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
+            child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.bahaya),
             onPressed: () {
               Navigator.pop(context);
               _logoutUser();
@@ -118,7 +124,7 @@ class _HomeState extends State<Home> {
   }
 
   void _buka(Widget halaman) {
-    Navigator.pop(context);
+    Navigator.pop(context); // tutup drawer
     Navigator.push(context, MaterialPageRoute(builder: (_) => halaman))
         .then((_) => _muatRingkasan(senyap: true));
   }
@@ -127,76 +133,196 @@ class _HomeState extends State<Home> {
     final berhasil = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _SheetSiram(zona: z),
     );
     if (berhasil == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Perintah siram untuk ${z.jenisTanaman} dikirim')),
-      );
+      showAppSnack(context, 'Perintah siram untuk ${z.jenisTanaman} dikirim');
       _muatRingkasan(senyap: true);
     }
   }
 
+  String get _sapaan {
+    final h = DateTime.now().hour;
+    if (h < 11) return 'Selamat pagi';
+    if (h < 15) return 'Selamat siang';
+    if (h < 18) return 'Selamat sore';
+    return 'Selamat malam';
+  }
+
+  // ───────────────────────────── Tampilan ─────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.green[700],
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: const Row(
-          children: [
-            Icon(Icons.local_florist, color: Colors.white),
-            SizedBox(width: 8),
-            Text(
-              'FloraCare',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-                color: Colors.white,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        key: _scaffoldKey,
+        backgroundColor: AppColors.cream,
+        drawer: _drawer(),
+        body: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: _muatRingkasan,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            children: [
+              _header(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Ringkasan Monitoring',
+                              style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink)),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const MonitoringScreen()),
+                          ).then((_) => _muatRingkasan(senyap: true)),
+                          child: const Text('Lihat detail',
+                              style: TextStyle(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ..._isiRingkasan(),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-      drawer: _drawer(),
-      body: RefreshIndicator(
-        onRefresh: _muatRingkasan,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'Halo, $namaPengguna',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+    );
+  }
+
+  // Header hijau: menu, logo, avatar, sapaan, status singkat
+  Widget _header() {
+    final inisial =
+        namaPengguna.isNotEmpty ? namaPengguna[0].toUpperCase() : 'P';
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          // Daun dekorasi
+          Positioned(
+            top: -10,
+            right: -20,
+            child: Transform.rotate(
+              angle: 0.5,
+              child: Icon(Icons.eco,
+                  size: 140, color: Colors.white.withValues(alpha: 0.08)),
             ),
-            const SizedBox(height: 2),
-            Text(
-              'Ringkasan kondisi tanaman hari ini',
-              style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Ringkasan Monitoring',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          Positioned(
+            bottom: 10,
+            right: 90,
+            child: Icon(Icons.eco,
+                size: 44, color: AppColors.primaryLeaf.withValues(alpha: 0.8)),
+          ),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Menu',
+                        icon: const Icon(Icons.menu_rounded, color: Colors.white),
+                        onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                      ),
+                      const Icon(Icons.local_florist,
+                          color: AppColors.petal, size: 20),
+                      const SizedBox(width: 6),
+                      const Text('FloraCare',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800)),
+                      const Spacer(),
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Colors.white,
+                        child: Text(inisial,
+                            style: const TextStyle(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ],
                   ),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const MonitoringScreen()),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 18, 0, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_sapaan,
+                            style: const TextStyle(
+                                color: AppColors.primarySoft, fontSize: 13)),
+                        const SizedBox(height: 2),
+                        Text(
+                          namaPengguna.isEmpty ? 'Halo!' : 'Halo, $namaPengguna',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 14),
+                        _ringkasHeader(),
+                      ],
+                    ),
                   ),
-                  child: const Text('Lihat detail'),
-                ),
-              ],
+                ],
+              ),
             ),
-            ..._isiRingkasan(),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Kotak status singkat di header
+  Widget _ringkasHeader() {
+    final z = _data;
+    final teks = z == null
+        ? (_memuat ? 'Memuat data tanaman…' : 'Belum ada data tanaman')
+        : '${z.jenisTanaman} · ${z.jumlahTanaman} pot terpantau';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.spa_outlined, color: Colors.white, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(teks,
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w600)),
+          ),
+          if (z != null) _badgeZona(z.status),
+        ],
       ),
     );
   }
@@ -205,82 +331,96 @@ class _HomeState extends State<Home> {
     final inisial =
         namaPengguna.isNotEmpty ? namaPengguna[0].toUpperCase() : 'P';
     return Drawer(
+      backgroundColor: AppColors.cream,
       child: Column(
         children: [
-          UserAccountsDrawerHeader(
-            decoration: BoxDecoration(color: Colors.green[700]),
-            currentAccountPicture: CircleAvatar(
-              backgroundColor: Colors.white,
-              child: Text(
-                inisial,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.green[800],
+          Container(
+            width: double.infinity,
+            color: AppColors.primary,
+            padding: EdgeInsets.fromLTRB(
+                20, MediaQuery.of(context).padding.top + 20, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: Colors.white,
+                  child: Text(inisial,
+                      style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary)),
                 ),
-              ),
+                const SizedBox(height: 12),
+                Text(namaPengguna,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700)),
+                if (emailPengguna.isNotEmpty)
+                  Text(emailPengguna,
+                      style: const TextStyle(
+                          color: AppColors.primarySoft, fontSize: 12)),
+              ],
             ),
-            accountName: Text(
-              namaPengguna,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            accountEmail: emailPengguna.isEmpty ? null : Text(emailPengguna),
           ),
           Expanded(
             child: ListView(
-              padding: EdgeInsets.zero,
+              padding: const EdgeInsets.all(12),
               children: [
-                _itemDrawer(
-                  Icons.home,
-                  'Beranda',
-                  () => Navigator.pop(context),
-                  terpilih: true,
-                ),
-                const Divider(),
-                _itemDrawer(Icons.eco, 'Data Tanaman (1–3 Pot)',
+                _itemDrawer(Icons.home_rounded, 'Beranda',
+                    () => Navigator.pop(context),
+                    terpilih: true),
+                _itemDrawer(Icons.eco_outlined, 'Data Tanaman (1–3 Pot)',
                     () => _buka(const TanamanListPage())),
-                _itemDrawer(Icons.camera_alt, 'Deteksi Hama & Penyakit',
+                _itemDrawer(Icons.camera_alt_outlined, 'Deteksi Hama & Penyakit',
                     () => _buka(const ScanDeteksiScreen())),
-                _itemDrawer(Icons.history, 'Riwayat Deteksi Hama',
+                _itemDrawer(Icons.history_rounded, 'Riwayat Deteksi Hama',
                     () => _buka(const RiwayatDeteksiScreen())),
-                _itemDrawer(Icons.sensors, 'Monitoring & Otomasi',
+                _itemDrawer(Icons.sensors_rounded, 'Monitoring & Otomasi',
                     () => _buka(const MonitoringScreen())),
               ],
             ),
           ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.logout, color: Colors.red),
-            title: const Text('Keluar', style: TextStyle(color: Colors.red)),
-            onTap: () {
-              Navigator.pop(context);
-              _konfirmasiLogout();
-            },
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              tileColor: AppColors.bahayaBg,
+              leading: const Icon(Icons.logout_rounded, color: AppColors.bahaya),
+              title: const Text('Keluar',
+                  style: TextStyle(
+                      color: AppColors.bahaya, fontWeight: FontWeight.w700)),
+              onTap: () {
+                Navigator.pop(context);
+                _konfirmasiLogout();
+              },
+            ),
           ),
-          const SizedBox(height: 8),
         ],
       ),
     );
   }
 
-  Widget _itemDrawer(
-    IconData icon,
-    String judul,
-    VoidCallback onTap, {
-    bool terpilih = false,
-  }) {
-    return ListTile(
-      leading: Icon(icon, color: terpilih ? Colors.green[700] : Colors.grey[700]),
-      title: Text(
-        judul,
-        style: TextStyle(
-          fontWeight: terpilih ? FontWeight.bold : FontWeight.normal,
-          color: terpilih ? Colors.green[800] : Colors.black87,
-        ),
+  Widget _itemDrawer(IconData icon, String judul, VoidCallback onTap,
+      {bool terpilih = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: ListTile(
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        selected: terpilih,
+        selectedTileColor: AppColors.primarySoft,
+        leading:
+            Icon(icon, color: terpilih ? AppColors.primary : AppColors.muted),
+        title: Text(judul,
+            style: TextStyle(
+              fontWeight: terpilih ? FontWeight.w700 : FontWeight.w500,
+              color: terpilih ? AppColors.primary : AppColors.ink,
+            )),
+        onTap: onTap,
       ),
-      selected: terpilih,
-      selectedTileColor: Colors.green[50],
-      onTap: onTap,
     );
   }
 
@@ -288,36 +428,31 @@ class _HomeState extends State<Home> {
     if (_memuat && _data == null) {
       return const [
         Padding(
-          padding: EdgeInsets.symmetric(vertical: 40),
-          child: Center(child: CircularProgressIndicator()),
+          padding: EdgeInsets.symmetric(vertical: 48),
+          child: Center(
+              child: CircularProgressIndicator(color: AppColors.primary)),
         ),
       ];
     }
     if (_error != null && _data == null) {
       return [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Column(
-            children: [
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: _muatRingkasan,
-                child: const Text('Coba lagi'),
-              ),
-            ],
+        _kotakKosong(
+          icon: Icons.cloud_off_rounded,
+          teks: _error!,
+          tombol: FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: _muatRingkasan,
+            child: const Text('Coba lagi'),
           ),
         ),
       ];
     }
     if (_data == null) {
-      return const [
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text(
-            'Belum ada data tanaman. Tambahkan tanaman lewat menu Data Tanaman.',
-            textAlign: TextAlign.center,
-          ),
+      return [
+        _kotakKosong(
+          icon: Icons.local_florist_outlined,
+          teks:
+              'Belum ada data tanaman. Tambahkan tanaman lewat menu Data Tanaman.',
         ),
       ];
     }
@@ -325,351 +460,336 @@ class _HomeState extends State<Home> {
     final z = _data!;
     return [
       if (z.alertHama != null) _bannerAlertHama(z),
-      // 1. KAMERA ESP32-CAM DITEMPATKAN DI ATAS
       _kartuKameraEsp32(z),
-      // 2. MONITORING DETAIL PER 1 TANAMAN DI BAWAHNYA
       _kartuUtamaTanaman(z),
     ];
   }
 
-  // Banner Alert Hama dari ESP32-CAM -> klik langsung masuk ke halaman Deteksi Hama
-  Widget _bannerAlertHama(MonitoringZona z) {
-    final alert = z.alertHama!;
-    return InkWell(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ScanDeteksiScreen(
-              tanamanId: alert.tanamanId,
-              namaTanaman: alert.namaTanamanTerdeteksi ?? z.jenisTanaman,
-              temuanAwal: alert,
-            ),
-          ),
-        ).then((_) => _muatRingkasan(senyap: true));
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 14),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.red[50],
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.red.shade300),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.red[100],
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.bug_report, color: Colors.red[800], size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Peringatan Hama (ESP32-CAM)',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Colors.red[900],
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${alert.hasilKlasifikasi} (${alert.tingkatKeyakinan.toStringAsFixed(0)}%) — Ketuk untuk buka Deteksi Hama & penanganan',
-                    style: TextStyle(color: Colors.red[800], fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right, color: Colors.red[800]),
-          ],
-        ),
+  Widget _kotakKosong({required IconData icon, required String teks, Widget? tombol}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+          color: Colors.white, borderRadius: BorderRadius.circular(20)),
+      child: Column(
+        children: [
+          Icon(icon, size: 40, color: AppColors.muted),
+          const SizedBox(height: 10),
+          Text(teks,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.muted)),
+          if (tombol != null) ...[const SizedBox(height: 14), tombol],
+        ],
       ),
     );
   }
 
-  // Kartu Pemantauan Pertumbuhan Kamera ESP32-CAM (Paling Atas)
-  Widget _kartuKameraEsp32(MonitoringZona z) {
-    final cam = z.kameraEsp32;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      elevation: 0.5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.videocam, color: Colors.green[700]),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Kamera Pertumbuhan (ESP32-CAM)',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                _label(
-                  cam == null
-                      ? 'Menunggu Foto Alat'
-                      : (cam.terdeteksiHama ? 'Indikasi Hama' : 'Aktif'),
-                  cam == null
-                      ? Colors.orange
-                      : (cam.terdeteksiHama ? Colors.red : Colors.green),
-                ),
-              ],
+  // Peringatan hama → ketuk untuk buka Deteksi Hama
+  Widget _bannerAlertHama(MonitoringZona z) {
+    final alert = z.alertHama!;
+    return Material(
+      color: AppColors.bahayaBg,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ScanDeteksiScreen(
+                tanamanId: alert.tanamanId,
+                namaTanaman: alert.namaTanamanTerdeteksi ?? z.jenisTanaman,
+                temuanAwal: alert,
+              ),
             ),
-            const SizedBox(height: 12),
-            if (cam == null)
+          ).then((_) => _muatRingkasan(senyap: true));
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                padding: const EdgeInsets.all(10),
+                decoration: const BoxDecoration(
+                    color: Colors.white, shape: BoxShape.circle),
+                child: const Icon(Icons.bug_report_rounded,
+                    color: AppColors.bahaya),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.photo_camera_front,
-                        size: 34, color: Colors.grey[500]),
-                    const SizedBox(height: 6),
+                    const Text('Terdeteksi indikasi hama',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.bahaya)),
+                    const SizedBox(height: 2),
                     Text(
-                      'Belum ada foto masuk dari ESP32-CAM.\nKamera otomatis aktif saat perangkat mengirim foto ke server.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey[700], fontSize: 12),
+                      '${alert.hasilKlasifikasi} (${alert.tingkatKeyakinan.toStringAsFixed(0)}%) · ketuk untuk lihat penanganan',
+                      style: const TextStyle(
+                          color: AppColors.bahaya, fontSize: 12),
                     ),
                   ],
                 ),
-              )
-            else ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: Image.network(
-                    cam.fotoUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
-                      color: Colors.grey[200],
-                      child: const Center(
-                        child: Icon(Icons.broken_image, size: 40),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.bahaya),
+            ],
+          ),
+        ),
+      ),
+    ).withBottomGap();
+  }
+
+  // Kamera pertumbuhan ESP32-CAM
+  Widget _kartuKameraEsp32(MonitoringZona z) {
+    final cam = z.kameraEsp32;
+    return SectionCard(
+      icon: Icons.videocam_rounded,
+      title: 'Kamera Pertumbuhan',
+      trailing: cam == null
+          ? const StatusBadge('Menunggu foto', tone: StatusTone.waspada)
+          : (cam.terdeteksiHama
+              ? const StatusBadge('Indikasi hama', tone: StatusTone.bahaya)
+              : const StatusBadge('Aktif', tone: StatusTone.aman)),
+      child: cam == null
+          ? Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                  color: AppColors.field,
+                  borderRadius: BorderRadius.circular(14)),
+              child: const Column(
+                children: [
+                  Icon(Icons.photo_camera_outlined,
+                      size: 34, color: AppColors.muted),
+                  SizedBox(height: 8),
+                  Text(
+                    'Belum ada foto dari ESP32-CAM.\nKamera aktif otomatis saat alat mengirim foto.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
+                ],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Image.network(
+                      cam.fotoUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: AppColors.field,
+                        child: const Center(
+                          child: Icon(Icons.broken_image_outlined,
+                              size: 40, color: AppColors.muted),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _kotakMetrikKamera(
-                      Icons.eco,
-                      '${cam.jumlahDaun} helai',
-                      'Jumlah Daun',
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _metrikKamera(
+                          Icons.eco, '${cam.jumlahDaun} helai', 'Jumlah daun'),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _kotakMetrikKamera(
-                      Icons.height,
-                      '${cam.estimasiTinggiPersen.toStringAsFixed(1)}%',
-                      'Proporsi Tinggi',
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _metrikKamera(
+                          Icons.height_rounded,
+                          '${cam.estimasiTinggiPersen.toStringAsFixed(1)}%',
+                          'Proporsi tinggi'),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Status Pertumbuhan: ${cam.kondisiPertumbuhan}',
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Tangkapan terakhir: ${formatWaktu(cam.waktu)}',
-                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-              ),
-            ],
-          ],
-        ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text('Pertumbuhan: ${cam.kondisiPertumbuhan}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, color: AppColors.ink)),
+                const SizedBox(height: 2),
+                Text('Tangkapan terakhir ${formatWaktu(cam.waktu)}',
+                    style:
+                        const TextStyle(fontSize: 11, color: AppColors.muted)),
+              ],
+            ),
+    );
+  }
+
+  Widget _metrikKamera(IconData icon, String nilai, String label) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: AppColors.primarySoft,
+          borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          Icon(icon, color: AppColors.primary, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(nilai,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: AppColors.ink)),
+                Text(label,
+                    style:
+                        const TextStyle(fontSize: 11, color: AppColors.muted)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // Kartu Monitoring Detail Per 1 Tanaman (Tanpa Rata-Rata Tanah)
+  // Kartu utama: status, otomasi, sensor udara, tiap pot, tombol siram
   Widget _kartuUtamaTanaman(MonitoringZona z) {
     final s = z.sensor;
     final aktif = z.perintahAktif;
     final oto = z.penyiramanOtomatis;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      elevation: 0.5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return SectionCard(
+      icon: Icons.local_florist_rounded,
+      title: z.jenisTanaman,
+      trailing: _badgeZona(z.status),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${z.jumlahTanaman} tanaman terdaftar · maks. 3 pot',
+              style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          const SizedBox(height: 14),
+
+          // Penyiraman otomatis
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: oto.aktif ? AppColors.amanBg : AppColors.field,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
               children: [
+                Icon(
+                  oto.sudahJalanHariIni
+                      ? Icons.check_circle_rounded
+                      : (oto.aktif
+                          ? Icons.schedule_rounded
+                          : Icons.pause_circle_rounded),
+                  color: oto.aktif ? AppColors.aman : AppColors.muted,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Jenis Tanaman: ${z.jenisTanaman}',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${z.jumlahTanaman} Tanaman Terdaftar (Maks. 3 Pot)',
+                        oto.aktif
+                            ? 'Penyiraman otomatis aktif'
+                            : 'Penyiraman otomatis nonaktif',
                         style: TextStyle(
-                          color: Colors.green[700],
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                        ),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: oto.aktif ? AppColors.aman : AppColors.ink),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        oto.sudahJalanHariIni
+                            ? 'Sudah menyiram hari ini (${formatWaktu(oto.waktuTerakhir)} · ${oto.durasiTerakhirDetik ?? 0} dtk)'
+                            : (oto.aktif
+                                ? 'Menyiram saat kelembapan < ${oto.batasKelembapanMin?.toStringAsFixed(0) ?? '-'}%'
+                                : 'Aktifkan di menu Monitoring & Otomasi'),
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.muted),
                       ),
                     ],
                   ),
                 ),
-                _chipStatus(z.status),
               ],
             ),
-            const SizedBox(height: 12),
-            // Status Penyiraman Otomatis
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: oto.aktif ? Colors.green[50] : Colors.grey[100],
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: oto.aktif ? Colors.green.shade200 : Colors.grey.shade300,
+          ),
+          const SizedBox(height: 18),
+
+          // Sensor udara (DHT22)
+          const Text('Udara sekitar',
+              style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink)),
+          const SizedBox(height: 10),
+          if (s == null)
+            const Text('Belum ada data sensor lingkungan',
+                style: TextStyle(color: AppColors.muted, fontSize: 12))
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: SensorTile(
+                      icon: Icons.thermostat_rounded,
+                      value: s.suhu,
+                      unit: '°C',
+                      label: 'Suhu udara',
+                      color: AppColors.waspada),
                 ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    oto.sudahJalanHariIni
-                        ? Icons.check_circle
-                        : (oto.aktif ? Icons.schedule : Icons.pause_circle),
-                    color: oto.aktif ? Colors.green[700] : Colors.grey[600],
-                    size: 22,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          oto.aktif
-                              ? 'Penyiraman Otomatis: AKTIF'
-                              : 'Penyiraman Otomatis: NONAKTIF',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: oto.aktif ? Colors.green[900] : Colors.grey[800],
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          oto.sudahJalanHariIni
-                              ? 'Sudah menyiram otomatis hari ini (${formatWaktu(oto.waktuTerakhir)} • ${oto.durasiTerakhirDetik ?? 0} dtk)'
-                              : (oto.aktif
-                                  ? 'Belum menyiram hari ini • Aktif jika kelembapan < ${oto.batasKelembapanMin?.toStringAsFixed(0) ?? '-'}%'
-                                  : 'Aktifkan mode otomatis di menu Monitoring & Otomasi'),
-                          style: TextStyle(fontSize: 11, color: Colors.grey[700]),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SensorTile(
+                      icon: Icons.cloud_outlined,
+                      value: s.kelembapanUdara,
+                      unit: '%',
+                      label: 'Kelembapan udara',
+                      color: AppColors.info),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            const Divider(),
-            const SizedBox(height: 8),
-            // Sensor Udara Lingkungan (DHT22)
-            const Text(
-              'Sensor Udara Lingkungan',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            if (s == null)
-              Text(
-                'Belum ada data sensor lingkungan',
-                style: TextStyle(color: Colors.grey[600], fontSize: 12),
-              )
-            else ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _mini(Icons.thermostat, s.suhu, '°C', 'Suhu udara'),
-                  ),
-                  Expanded(
-                    child: _mini(Icons.cloud, s.kelembapanUdara, '%',
-                        'Kelembapan udara'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Update sensor: ${formatWaktu(s.waktu)}',
-                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-              ),
-            ],
-            const SizedBox(height: 14),
-            // Detail Monitoring Per 1 Tanaman
-            _monitoringPerTanaman(z),
-            const SizedBox(height: 14),
-            if (aktif != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _label(
-                  aktif.menunggu
-                      ? 'Menunggu alat mengeksekusi penyiraman...'
-                      : 'Pompa sedang menyiram...',
-                  Colors.blue,
-                ),
-              ),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue[600],
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-                onPressed: aktif == null ? () => _bukaSiram(z) : null,
-                icon: const Icon(Icons.water_drop),
-                label: Text(
-                  aktif == null
-                      ? 'Siram Manual'
-                      : (aktif.menunggu
-                          ? 'Menunggu alat...'
-                          : 'Sedang menyiram...'),
-                ),
-              ),
-            ),
+            const SizedBox(height: 6),
+            Text('Diperbarui ${formatWaktu(s.waktu)}',
+                style: const TextStyle(fontSize: 11, color: AppColors.muted)),
           ],
-        ),
+          const SizedBox(height: 18),
+
+          _monitoringPerTanaman(z),
+          const SizedBox(height: 6),
+
+          if (aktif != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: StatusBadge(
+                aktif.menunggu
+                    ? 'Menunggu alat menjalankan penyiraman…'
+                    : 'Pompa sedang menyiram…',
+                tone: StatusTone.info,
+              ),
+            ),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                disabledBackgroundColor: AppColors.field,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: aktif == null ? () => _bukaSiram(z) : null,
+              icon: const Icon(Icons.water_drop_rounded),
+              label: Text(
+                aktif == null
+                    ? 'Siram manual'
+                    : (aktif.menunggu ? 'Menunggu alat…' : 'Sedang menyiram…'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // Menampilkan kartu detail per masing-masing tanaman terdaftar (Pot 1, Pot 2, Pot 3)
+  // Kartu per pot (Pot 1–3)
   Widget _monitoringPerTanaman(MonitoringZona z) {
     final s = z.sensor;
     final jumlahBaris =
@@ -678,14 +798,13 @@ class _HomeState extends State<Home> {
     if (jumlahBaris == 0) {
       return Container(
         width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.grey[100],
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
+            color: AppColors.field, borderRadius: BorderRadius.circular(14)),
+        child: const Text(
           'Belum ada tanaman terdaftar. Tambahkan 1–3 tanaman di menu Data Tanaman.',
-          style: TextStyle(color: Colors.grey[600], fontSize: 12),
+          style: TextStyle(color: AppColors.muted, fontSize: 12),
         ),
       );
     }
@@ -693,98 +812,92 @@ class _HomeState extends State<Home> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Detail Monitoring per Tanaman',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-        ),
+        const Text('Kondisi tiap pot',
+            style: TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink)),
         const SizedBox(height: 10),
         ...List.generate(jumlahBaris, (idx) {
           final tanaman = idx < z.tanaman.length ? z.tanaman[idx] : null;
           final sampel = idx < z.sampel.length ? z.sampel[idx] : null;
-
-          // Ambil pembacaan sensor pot spesifik; jika perangkat hanya mengirim 1 sensor global untuk tanaman pertama, tampilkan datanya
           final double? kelembapanPot = sampel?.kelembapanTanah ??
               (idx == 0 ? s?.kelembapanTanah : null);
           final double? phPot =
               sampel?.phTanah ?? (idx == 0 ? s?.phTanah : null);
-
-          final judulTanaman = tanaman != null
-              ? 'Pot ${idx + 1} · ${tanaman.nama}'
-              : (sampel?.nama.isNotEmpty == true
-                  ? sampel!.nama
-                  : 'Pot ${idx + 1}');
+          final judul = tanaman != null
+              ? tanaman.nama
+              : (sampel?.nama.isNotEmpty == true ? sampel!.nama : 'Tanaman');
 
           return Container(
-            width: double.infinity,
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.grey[100],
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: AppColors.field, width: 1.5),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.local_florist,
-                        size: 16, color: Colors.green[700]),
-                    const SizedBox(width: 6),
+                    Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(10)),
+                      child: Text('${idx + 1}',
+                          style: const TextStyle(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        judulTanaman,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
+                      child: Text(judul,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink)),
                     ),
                     if (tanaman?.kategori != null)
-                      Text(
-                        tanaman!.kategori!,
-                        style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                      ),
+                      StatusBadge(tanaman!.kategori!),
                   ],
                 ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
-                      child: _mini(
-                        Icons.water_drop,
-                        kelembapanPot,
-                        '%',
-                        'Kelembapan tanah',
-                      ),
+                      child: SensorTile(
+                          icon: Icons.water_drop_outlined,
+                          value: kelembapanPot,
+                          unit: '%',
+                          label: 'Kelembapan tanah',
+                          color: AppColors.info),
                     ),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: _mini(
-                        Icons.science,
-                        phPot,
-                        '',
-                        'pH tanah',
-                      ),
+                      child: SensorTile(
+                          icon: Icons.science_outlined,
+                          value: phPot,
+                          label: 'pH tanah'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(99),
                   child: LinearProgressIndicator(
                     minHeight: 6,
                     value: ((kelembapanPot ?? 0) / 100).clamp(0.0, 1.0),
-                    backgroundColor: Colors.grey[300],
-                    color: Colors.teal,
+                    backgroundColor: AppColors.field,
+                    color: AppColors.info,
                   ),
                 ),
                 if (kelembapanPot == null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Menunggu pembacaan sensor pot ${idx + 1}',
-                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                    ),
+                    child: Text('Menunggu pembacaan sensor pot ${idx + 1}',
+                        style: const TextStyle(
+                            fontSize: 11, color: AppColors.muted)),
                   ),
               ],
             ),
@@ -794,83 +907,21 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Widget _kotakMetrikKamera(IconData icon, String nilai, String label) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.green[50],
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: Colors.green[700], size: 20),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(nilai,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 13)),
-              Text(label,
-                  style: TextStyle(fontSize: 11, color: Colors.grey[700])),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _mini(IconData icon, double? nilai, String satuan, String label) {
-    return Column(
-      children: [
-        Icon(icon, size: 22, color: Colors.teal[600]),
-        const SizedBox(height: 4),
-        Text(
-          nilai == null ? '-' : '${nilai.toStringAsFixed(1)}$satuan',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-      ],
-    );
-  }
-
-  Color _warnaStatus(String status) {
-    switch (status) {
-      case 'kering':
-        return Colors.orange;
-      case 'basah':
-        return Colors.blue;
-      case 'offline':
-        return Colors.grey;
-      default:
-        return Colors.green;
-    }
-  }
-
-  Widget _chipStatus(String status) {
-    const teks = {
-      'normal': 'Normal',
-      'kering': 'Tanah kering',
-      'basah': 'Terlalu basah',
-      'offline': 'Alat offline',
-    };
-    return _label(teks[status] ?? status, _warnaStatus(status));
-  }
-
-  Widget _label(String teks, Color warna) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: warna.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        teks,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: warna),
-      ),
-    );
-  }
+  Widget _badgeZona(String status) => switch (status) {
+        'kering' => const StatusBadge('Tanah kering', tone: StatusTone.waspada),
+        'basah' => const StatusBadge('Terlalu basah', tone: StatusTone.info),
+        'offline' => const StatusBadge('Alat offline'),
+        'normal' => const StatusBadge('Normal', tone: StatusTone.aman),
+        _ => StatusBadge(status),
+      };
 }
+
+extension _Gap on Widget {
+  Widget withBottomGap() =>
+      Padding(padding: const EdgeInsets.only(bottom: 16), child: this);
+}
+
+// ───────────────────── Bottom sheet siram manual ─────────────────────
 
 class _SheetSiram extends StatefulWidget {
   final MonitoringZona zona;
@@ -911,41 +962,64 @@ class _SheetSiramState extends State<_SheetSiram> {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+          20, 12, 20, MediaQuery.of(context).viewInsets.bottom + 20),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Siram Manual (${widget.zona.jenisTanaman})',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: AppColors.field,
+                    borderRadius: BorderRadius.circular(99)),
+              ),
             ),
+            const SizedBox(height: 16),
+            Text('Siram manual · ${widget.zona.jenisTanaman}',
+                style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink)),
             const SizedBox(height: 12),
             if (widget.zona.status == 'offline')
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.grey[200],
-                  borderRadius: BorderRadius.circular(8),
-                ),
+                    color: AppColors.waspadaBg,
+                    borderRadius: BorderRadius.circular(12)),
                 child: const Text(
-                  'Alat sedang offline. Perintah akan dijalankan saat alat kembali online.',
-                  style: TextStyle(fontSize: 12),
+                  'Alat sedang offline. Perintah dijalankan saat alat kembali online.',
+                  style: TextStyle(fontSize: 12, color: AppColors.waspada),
                 ),
               ),
-            Text('Durasi: ${_durasi.round()} detik'),
+            Row(
+              children: [
+                const Text('Durasi',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: AppColors.ink)),
+                const Spacer(),
+                Text('${_durasi.round()} detik',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: AppColors.primary)),
+              ],
+            ),
             Slider(
               value: _durasi,
               min: 5,
               max: 300,
               divisions: 59,
+              activeColor: AppColors.primary,
+              inactiveColor: AppColors.field,
               label: '${_durasi.round()} dtk',
               onChanged: (v) => setState(() => _durasi = v),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              activeColor: AppColors.primary,
               title: const Text('Campur pupuk'),
               value: _pupuk,
               onChanged: (v) => setState(() => _pupuk = v),
@@ -953,14 +1027,23 @@ class _SheetSiramState extends State<_SheetSiram> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                child: Text(_error!,
+                    style: const TextStyle(color: AppColors.bahaya)),
               ),
+            const SizedBox(height: 4),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton.icon(
+              height: 52,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
                 onPressed: _mengirim ? null : _kirim,
-                icon: const Icon(Icons.water_drop),
-                label: Text(_mengirim ? 'Mengirim...' : 'Siram Sekarang'),
+                icon: const Icon(Icons.water_drop_rounded),
+                label: Text(_mengirim ? 'Mengirim…' : 'Siram sekarang',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
             ),
           ],

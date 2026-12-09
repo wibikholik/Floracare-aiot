@@ -14,7 +14,9 @@ Color secondaryColor = HexColor('#1F7879');
 Color secondaryTextColor = HexColor('#658E92');
 
 // API Url untuk HP fisik dalam jaringan Wi-Fi yang sama dengan laptop
-String apiurl = 'http://localhost:8000/api';
+
+ // API URL untuk Flutter Web dan HP fisik
+String apiurl = 'http://127.0.0.1:8000/api';
 
 Widget spancer({double w = 0, double h = 0}) {
   return SizedBox(
