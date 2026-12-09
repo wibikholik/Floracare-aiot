@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_application_1/helper/ui_helper.dart';
 import 'package:flutter_application_1/models/zona_model.dart';
 import 'package:flutter_application_1/services/zona_service.dart';
+import 'package:flutter_application_1/widget/app_form.dart';
+import 'package:flutter_application_1/widget/auth_button.dart';
 
 class ZonaFormPage extends StatefulWidget {
   final Zona? zona;
@@ -20,6 +23,8 @@ class _ZonaFormPageState extends State<ZonaFormPage> {
   bool _isSubmitting = false;
 
   bool get _isEdit => widget.zona != null;
+
+  // ───────────────────────── Logika (tidak diubah) ─────────────────────────
 
   @override
   void initState() {
@@ -57,93 +62,53 @@ class _ZonaFormPageState extends State<ZonaFormPage> {
           : await _service.tambahZona(body);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(pesan)),
-      );
+      showAppSnack(context, pesan);
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-          backgroundColor: Colors.red[700],
-        ),
-      );
+      showAppSnack(context, e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
+  // ───────────────────────────── Tampilan ─────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.green[700],
-        foregroundColor: Colors.white,
-        title: Text(_isEdit ? 'Ubah Zona' : 'Tambah Zona'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  controller: _namaController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Zona *',
-                    hintText: 'Contoh: Zona 1',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Nama zona wajib diisi';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _deskripsiController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Deskripsi / Keterangan Zona',
-                    hintText: 'Contoh: Area penempatan tanaman zona 1',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  height: 48,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green[700],
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _isSubmitting ? null : _simpan,
-                    child: _isSubmitting
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(_isEdit ? 'Simpan Perubahan' : 'Simpan Zona'),
-                  ),
-                ),
-              ],
+    return FormScaffold(
+      title: _isEdit ? 'Ubah Zona' : 'Tambah Zona',
+      subtitle: 'Tentukan area penempatan tanaman',
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _namaController,
+              label: 'Nama zona *',
+              hint: 'Contoh: Zona 1',
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Nama zona wajib diisi';
+                }
+                return null;
+              },
             ),
-          ),
+            const SizedBox(height: 18),
+            AppTextField(
+              controller: _deskripsiController,
+              label: 'Deskripsi / keterangan zona',
+              hint: 'Contoh: Area penempatan tanaman zona 1',
+              maxLines: 3,
+            ),
+            const SizedBox(height: 28),
+            AuthButton(
+              text: _isEdit ? 'Simpan perubahan' : 'Simpan zona',
+              onPressed: _simpan,
+              isLoading: _isSubmitting,
+            ),
+          ],
         ),
       ),
     );

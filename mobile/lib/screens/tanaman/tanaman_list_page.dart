@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_application_1/helper/app_colors.dart';
+import 'package:flutter_application_1/helper/ui_helper.dart';
 import 'package:flutter_application_1/models/tanaman_model.dart';
 import 'package:flutter_application_1/models/zona_model.dart';
 import 'package:flutter_application_1/screens/tanaman/kategori/kategori_list_page.dart';
@@ -7,6 +10,7 @@ import 'package:flutter_application_1/screens/tanaman/sampel_sensor_list_page.da
 import 'package:flutter_application_1/screens/tanaman/zona/zona_list_page.dart';
 import 'package:flutter_application_1/services/tanaman_service.dart';
 import 'package:flutter_application_1/services/zona_service.dart';
+import 'package:flutter_application_1/widget/status_badge.dart';
 
 class TanamanListPage extends StatefulWidget {
   final int? initialZonaId;
@@ -33,15 +37,15 @@ class _TanamanListPageState extends State<TanamanListPage>
   bool _isLoading = true;
   String? _pesanError;
 
+  // ───────────────────────── Logika (tidak diubah) ─────────────────────────
+
   @override
   void initState() {
     super.initState();
     _filterZonaId = widget.initialZonaId;
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) {
-        setState(() {});
-      }
+      if (mounted) setState(() {});
     });
     _muatAwal();
   }
@@ -73,12 +77,7 @@ class _TanamanListPageState extends State<TanamanListPage>
 
   void _snack(String pesan, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(pesan),
-        backgroundColor: isError ? Colors.red[700] : null,
-      ),
-    );
+    showAppSnack(context, pesan);
   }
 
   Future<void> _ambilTanaman() async {
@@ -127,18 +126,17 @@ class _TanamanListPageState extends State<TanamanListPage>
     final yakin = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Tanaman'),
-        content: Text('Hapus "${tanaman.nama}"? Data tidak bisa dikembalikan.'),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Hapus tanaman?'),
+        content: Text('"${tanaman.nama}" akan dihapus dan tidak bisa dikembalikan.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.bahaya),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Hapus'),
           ),
@@ -155,10 +153,7 @@ class _TanamanListPageState extends State<TanamanListPage>
       _zonaKey.currentState?.reload();
       _kategoriKey.currentState?.reload();
     } catch (e) {
-      _snack(
-        e.toString().replaceFirst('Exception: ', ''),
-        isError: true,
-      );
+      _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
     }
   }
 
@@ -178,117 +173,253 @@ class _TanamanListPageState extends State<TanamanListPage>
     return 'Tambah Tanaman';
   }
 
+  // ───────────────────────────── Tampilan ─────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.green[700],
-        foregroundColor: Colors.white,
-        title: const Text('Manajemen Tanaman'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Perbarui Semua',
-            onPressed: () {
-              _muatAwal();
-              _zonaKey.currentState?.reload();
-              _kategoriKey.currentState?.reload();
-            },
-          ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: Colors.white,
-          indicatorWeight: 3,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          tabs: const [
-            Tab(icon: Icon(Icons.eco, size: 18), text: 'Tanaman'),
-            Tab(icon: Icon(Icons.grid_view_rounded, size: 18), text: 'Zona'),
-            Tab(icon: Icon(Icons.category, size: 18), text: 'Kategori'),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: AppColors.cream,
+        floatingActionButton: FloatingActionButton.extended(
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          elevation: 2,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          onPressed: _aksiTombolTambah,
+          icon: const Icon(Icons.add_rounded),
+          label: Text(_labelTombolTambah,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+        ),
+        body: Column(
+          children: [
+            _header(),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  // Tab 1: Daftar Tanaman
+                  Column(
+                    children: [
+                      if (_daftarZona.isNotEmpty) _barFilterZona(),
+                      Expanded(
+                        child: RefreshIndicator(
+                          color: AppColors.primary,
+                          onRefresh: _muatAwal,
+                          child: _buildTabTanaman(),
+                        ),
+                      ),
+                    ],
+                  ),
+                  // Tab 2: Kelola Zona
+                  ZonaListView(
+                    key: _zonaKey,
+                    onDataChanged: () async {
+                      await _ambilDaftarZona();
+                      await _ambilTanaman();
+                    },
+                    onPilihZona: (zonaId) {
+                      setState(() => _filterZonaId = zonaId);
+                      _tabController.animateTo(0);
+                      _ambilTanaman();
+                    },
+                  ),
+                  // Tab 3: Kelola Kategori
+                  KategoriListView(
+                    key: _kategoriKey,
+                    onDataChanged: _ambilTanaman,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: Colors.green[700],
-        foregroundColor: Colors.white,
-        onPressed: _aksiTombolTambah,
-        icon: const Icon(Icons.add),
-        label: Text(_labelTombolTambah),
+    );
+  }
+
+  // Header hijau: kembali, judul, refresh, dan tab berbentuk pil
+  Widget _header() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
       ),
-      body: TabBarView(
-        controller: _tabController,
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
         children: [
-          // Tab 1: Daftar Tanaman
-          Column(
-            children: [
-              if (_daftarZona.isNotEmpty) _barFilterZona(),
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: _muatAwal,
-                  child: _buildTabTanaman(),
-                ),
+          Positioned(
+            top: -14,
+            right: -24,
+            child: Transform.rotate(
+              angle: 0.5,
+              child: Icon(Icons.eco,
+                  size: 130, color: Colors.white.withValues(alpha: 0.08)),
+            ),
+          ),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Kembali',
+                        icon: const Icon(Icons.arrow_back_rounded,
+                            color: Colors.white),
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Perbarui semua',
+                        icon: const Icon(Icons.refresh_rounded,
+                            color: Colors.white),
+                        onPressed: () {
+                          _muatAwal();
+                          _zonaKey.currentState?.reload();
+                          _kategoriKey.currentState?.reload();
+                        },
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 8, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Manajemen Tanaman',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 2),
+                        Text(
+                          _isLoading
+                              ? 'Memuat data…'
+                              : '${_daftarTanaman.length} tanaman'
+                                  '${_filterZonaId == null ? '' : ' di zona ini'}'
+                                  ' · ${_daftarZona.length} zona',
+                          style: const TextStyle(
+                              color: AppColors.primarySoft, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: _segmen(),
+                  ),
+                ],
               ),
-            ],
-          ),
-          // Tab 2: Kelola Zona
-          ZonaListView(
-            key: _zonaKey,
-            onDataChanged: () async {
-              await _ambilDaftarZona();
-              await _ambilTanaman();
-            },
-            onPilihZona: (zonaId) {
-              setState(() => _filterZonaId = zonaId);
-              _tabController.animateTo(0);
-              _ambilTanaman();
-            },
-          ),
-          // Tab 3: Kelola Kategori
-          KategoriListView(
-            key: _kategoriKey,
-            onDataChanged: _ambilTanaman,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _barFilterZona() {
+  Widget _segmen() {
+    const item = [
+      (Icons.eco_rounded, 'Tanaman'),
+      (Icons.grid_view_rounded, 'Zona'),
+      (Icons.category_rounded, 'Kategori'),
+    ];
     return Container(
-      width: double.infinity,
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            ChoiceChip(
-              label: const Text('Semua Zona'),
-              selected: _filterZonaId == null,
-              selectedColor: Colors.green[100],
-              onSelected: (_) {
-                setState(() => _filterZonaId = null);
-                _ambilTanaman();
-              },
-            ),
-            const SizedBox(width: 8),
-            ..._daftarZona.map((z) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(z.nama),
-                  selected: _filterZonaId == z.id,
-                  selectedColor: Colors.green[100],
-                  onSelected: (_) {
-                    setState(() => _filterZonaId = z.id);
-                    _ambilTanaman();
-                  },
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: List.generate(item.length, (i) {
+          final aktif = _tabController.index == i;
+          return Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _tabController.animateTo(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: aktif ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              );
-            }),
-          ],
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(item[i].$1,
+                        size: 16,
+                        color: aktif ? AppColors.primary : Colors.white),
+                    const SizedBox(width: 6),
+                    Text(item[i].$2,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: aktif ? FontWeight.w800 : FontWeight.w600,
+                          color: aktif ? AppColors.primary : Colors.white,
+                        )),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  // Filter zona berbentuk pil
+  Widget _barFilterZona() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Row(
+        children: [
+          _pilFilter('Semua zona', _filterZonaId == null, () {
+            setState(() => _filterZonaId = null);
+            _ambilTanaman();
+          }),
+          ..._daftarZona.map((z) => _pilFilter(z.nama, _filterZonaId == z.id, () {
+                setState(() => _filterZonaId = z.id);
+                _ambilTanaman();
+              })),
+        ],
+      ),
+    );
+  }
+
+  Widget _pilFilter(String label, bool aktif, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: aktif ? AppColors.primary : Colors.white,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+                color: aktif ? AppColors.primary : AppColors.field, width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (aktif) ...[
+                const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+                const SizedBox(width: 6),
+              ],
+              Text(label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: aktif ? Colors.white : AppColors.ink,
+                  )),
+            ],
+          ),
         ),
       ),
     );
@@ -297,7 +428,7 @@ class _TanamanListPageState extends State<TanamanListPage>
   Widget _buildTabTanaman() {
     if (_isLoading) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.green),
+        child: CircularProgressIndicator(color: AppColors.primary),
       );
     }
 
@@ -305,9 +436,9 @@ class _TanamanListPageState extends State<TanamanListPage>
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
+          SizedBox(height: MediaQuery.of(context).size.height * 0.15),
           _pesanKosong(
-            Icons.cloud_off,
+            Icons.cloud_off_rounded,
             _pesanError!,
             'Tarik ke bawah untuk coba lagi',
           ),
@@ -319,9 +450,9 @@ class _TanamanListPageState extends State<TanamanListPage>
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
+          SizedBox(height: MediaQuery.of(context).size.height * 0.12),
           _pesanKosong(
-            Icons.eco_outlined,
+            Icons.local_florist_outlined,
             _filterZonaId == null
                 ? 'Belum ada tanaman'
                 : 'Belum ada tanaman di zona ini',
@@ -333,7 +464,7 @@ class _TanamanListPageState extends State<TanamanListPage>
 
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       itemCount: _daftarTanaman.length,
       itemBuilder: (context, index) => _kartuTanaman(_daftarTanaman[index]),
     );
@@ -341,22 +472,26 @@ class _TanamanListPageState extends State<TanamanListPage>
 
   Widget _pesanKosong(IconData icon, String judul, String keterangan) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 32),
       child: Column(
         children: [
-          Icon(icon, size: 56, color: Colors.grey[400]),
-          const SizedBox(height: 12),
-          Text(
-            judul,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            textAlign: TextAlign.center,
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: const BoxDecoration(
+                color: AppColors.primarySoft, shape: BoxShape.circle),
+            child: Icon(icon, size: 44, color: AppColors.primary),
           ),
+          const SizedBox(height: 16),
+          Text(judul,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                  color: AppColors.ink)),
           const SizedBox(height: 4),
-          Text(
-            keterangan,
-            style: TextStyle(color: Colors.grey[600], fontSize: 13),
-            textAlign: TextAlign.center,
-          ),
+          Text(keterangan,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.muted, fontSize: 13)),
         ],
       ),
     );
@@ -364,118 +499,117 @@ class _TanamanListPageState extends State<TanamanListPage>
 
   Widget _kartuTanaman(Tanaman t) {
     final statusLower = t.status.toLowerCase();
-    final Color bgStatus;
-    final Color textStatus;
-
-    if (statusLower == 'sehat') {
-      bgStatus = Colors.green[50]!;
-      textStatus = Colors.green[700]!;
-    } else if (statusLower.contains('hama')) {
-      bgStatus = Colors.red[50]!;
-      textStatus = Colors.red[700]!;
-    } else {
-      bgStatus = Colors.orange[50]!;
-      textStatus = Colors.orange[800]!;
-    }
+    final tone = statusLower == 'sehat'
+        ? StatusTone.aman
+        : (statusLower.contains('hama') ? StatusTone.bahaya : StatusTone.waspada);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.green.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
+              color: AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(Icons.eco, color: Colors.green[700], size: 24),
+            child: const Icon(Icons.local_florist_rounded,
+                color: AppColors.primary, size: 24),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  t.nama,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black87,
-                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(t.nama,
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink)),
                 ),
                 if (t.jenis.isNotEmpty)
-                  Text(
-                    t.jenis,
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                  ),
-                if (t.lokasi.isNotEmpty)
-                  Text(
-                    'Posisi: ${t.lokasi}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-                  ),
-                if (t.catatan.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      t.catatan,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontStyle: FontStyle.italic,
-                        color: Colors.grey[600],
-                      ),
+                    child: Text(t.jenis,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.muted)),
+                  ),
+                if (t.lokasi.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.place_outlined,
+                            size: 14, color: AppColors.muted),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(t.lokasi,
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.muted)),
+                        ),
+                      ],
                     ),
                   ),
-                const SizedBox(height: 8),
+                if (t.catatan.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.field,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(t.catatan,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.ink, height: 1.3)),
+                  ),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    _chipLabel(t.status, bgStatus, textStatus),
+                    StatusBadge(t.status, tone: tone),
                     if (t.zona != null)
-                      _chipLabel(
-                        t.zona!.nama,
-                        Colors.teal[50]!,
-                        Colors.teal[700]!,
-                      ),
-                    if (t.kategori != null)
-                      _chipLabel(
-                        t.kategori!.nama,
-                        Colors.purple[50]!,
-                        Colors.purple[700]!,
-                      ),
+                      StatusBadge(t.zona!.nama, tone: StatusTone.info),
+                    if (t.kategori != null) StatusBadge(t.kategori!.nama),
                   ],
                 ),
               ],
             ),
           ),
           PopupMenuButton<String>(
+            color: Colors.white,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            icon: const Icon(Icons.more_vert_rounded, color: AppColors.muted),
             onSelected: (aksi) {
               if (aksi == 'ubah') {
                 _bukaFormTanaman(tanaman: t);
               } else if (aksi == 'sampel') {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => SampelSensorListPage(tanaman: t)));
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => SampelSensorListPage(tanaman: t)),
+                );
               } else if (aksi == 'hapus') {
                 _hapusTanaman(t);
               }
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'ubah', child: Text('Ubah')),
-              PopupMenuItem(value: 'sampel', child: Text('Kelola Sampel Sensor')),
-              PopupMenuItem(value: 'hapus', child: Text('Hapus')),
+            itemBuilder: (context) => [
+              _menuItem('ubah', Icons.edit_outlined, 'Ubah'),
+              _menuItem('sampel', Icons.sensors_rounded, 'Kelola sampel sensor'),
+              _menuItem('hapus', Icons.delete_outline_rounded, 'Hapus',
+                  warna: AppColors.bahaya),
             ],
           ),
         ],
@@ -483,20 +617,16 @@ class _TanamanListPageState extends State<TanamanListPage>
     );
   }
 
-  Widget _chipLabel(String label, Color bg, Color text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: text,
-        ),
+  PopupMenuItem<String> _menuItem(String nilai, IconData icon, String teks,
+      {Color warna = AppColors.ink}) {
+    return PopupMenuItem(
+      value: nilai,
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: warna),
+          const SizedBox(width: 10),
+          Text(teks, style: TextStyle(color: warna)),
+        ],
       ),
     );
   }

@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_application_1/helper/app_colors.dart';
+import 'package:flutter_application_1/helper/ui_helper.dart';
 import 'package:flutter_application_1/models/zona_model.dart';
 import 'package:flutter_application_1/screens/tanaman/zona/zona_form_page.dart';
 import 'package:flutter_application_1/services/zona_service.dart';
+import 'package:flutter_application_1/widget/empty_state.dart';
+import 'package:flutter_application_1/widget/status_badge.dart';
 
 class ZonaListView extends StatefulWidget {
   final VoidCallback? onDataChanged;
@@ -22,6 +26,8 @@ class ZonaListViewState extends State<ZonaListView> {
   List<Zona> _daftarZona = [];
   bool _isLoading = true;
   String? _pesanError;
+
+  // ───────────────────────── Logika (tidak diubah) ─────────────────────────
 
   @override
   void initState() {
@@ -51,20 +57,13 @@ class ZonaListViewState extends State<ZonaListView> {
 
   void _snack(String pesan, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(pesan),
-        backgroundColor: isError ? Colors.red[700] : null,
-      ),
-    );
+    showAppSnack(context, pesan);
   }
 
   Future<void> bukaForm({Zona? zona}) async {
     final berhasil = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => ZonaFormPage(zona: zona),
-      ),
+      MaterialPageRoute(builder: (_) => ZonaFormPage(zona: zona)),
     );
 
     if (berhasil == true) {
@@ -74,31 +73,13 @@ class ZonaListViewState extends State<ZonaListView> {
   }
 
   Future<void> _hapusZona(Zona zona) async {
-    final yakin = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Zona'),
-        content: Text(
-          'Hapus zona "${zona.nama}"? Tanaman di zona ini tetap tersimpan dengan status tanpa zona.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
+    final yakin = await konfirmasiHapus(
+      context,
+      judul: 'Hapus zona?',
+      pesan:
+          'Zona "${zona.nama}" akan dihapus. Tanaman di zona ini tetap tersimpan tanpa zona.',
     );
-
-    if (yakin != true) return;
+    if (!yakin) return;
 
     try {
       final pesan = await _service.hapusZona(zona.id);
@@ -106,16 +87,16 @@ class ZonaListViewState extends State<ZonaListView> {
       await reload();
       widget.onDataChanged?.call();
     } catch (e) {
-      _snack(
-        e.toString().replaceFirst('Exception: ', ''),
-        isError: true,
-      );
+      _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
     }
   }
+
+  // ───────────────────────────── Tampilan ─────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
+      color: AppColors.primary,
       onRefresh: reload,
       child: _buildBody(),
     );
@@ -124,24 +105,21 @@ class ZonaListViewState extends State<ZonaListView> {
   Widget _buildBody() {
     if (_isLoading) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.green),
+        child: CircularProgressIndicator(color: AppColors.primary),
       );
     }
+
+    final tinggi = MediaQuery.of(context).size.height;
 
     if (_pesanError != null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                _pesanError!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
+          SizedBox(height: tinggi * 0.15),
+          EmptyState(
+            icon: Icons.cloud_off_rounded,
+            title: _pesanError!,
+            subtitle: 'Tarik ke bawah untuk coba lagi',
           ),
         ],
       );
@@ -151,12 +129,11 @@ class ZonaListViewState extends State<ZonaListView> {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
-          const Center(
-            child: Text(
-              'Belum ada data zona.\nTekan "Tambah Zona" untuk mulai.',
-              textAlign: TextAlign.center,
-            ),
+          SizedBox(height: tinggi * 0.12),
+          const EmptyState(
+            icon: Icons.grid_view_rounded,
+            title: 'Belum ada zona',
+            subtitle: 'Tekan "Tambah Zona" untuk mulai',
           ),
         ],
       );
@@ -164,102 +141,82 @@ class ZonaListViewState extends State<ZonaListView> {
 
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       itemCount: _daftarZona.length,
-      itemBuilder: (context, index) {
-        final item = _daftarZona[index];
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
+      itemBuilder: (context, index) => _kartuZona(_daftarZona[index]),
+    );
+  }
+
+  Widget _kartuZona(Zona item) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
           onTap: () => widget.onPilihZona?.call(item.id),
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 10),
+          child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.teal.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
+                    color: AppColors.infoBg,
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Icon(
-                    Icons.grid_view_rounded,
-                    color: Colors.teal[700],
-                    size: 22,
-                  ),
+                  child: const Icon(Icons.grid_view_rounded,
+                      color: AppColors.info, size: 24),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        item.nama,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(item.nama,
+                            style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink)),
                       ),
                       if (item.deskripsi.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            item.deskripsi,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[600],
-                            ),
-                          ),
+                          child: Text(item.deskripsi,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.muted)),
                         ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.teal[50],
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              '${item.tanamanCount} Tanaman Sampel',
+                          StatusBadge('${item.tanamanCount} tanaman sampel',
+                              tone: StatusTone.info),
+                          const Spacer(),
+                          const Text('Lihat tanaman',
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.teal[700],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Ketuk untuk filter →',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.grey[500],
-                            ),
-                          ),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary)),
+                          const Icon(Icons.chevron_right_rounded,
+                              size: 16, color: AppColors.primary),
+                          const SizedBox(width: 4),
                         ],
                       ),
                     ],
                   ),
                 ),
                 PopupMenuButton<String>(
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                  icon: const Icon(Icons.more_vert_rounded,
+                      color: AppColors.muted),
                   onSelected: (aksi) {
                     if (aksi == 'ubah') {
                       bukaForm(zona: item);
@@ -268,15 +225,31 @@ class ZonaListViewState extends State<ZonaListView> {
                     }
                   },
                   itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'ubah', child: Text('Ubah')),
-                    PopupMenuItem(value: 'hapus', child: Text('Hapus')),
+                    PopupMenuItem(
+                      value: 'ubah',
+                      child: Row(children: [
+                        Icon(Icons.edit_outlined, size: 18),
+                        SizedBox(width: 10),
+                        Text('Ubah'),
+                      ]),
+                    ),
+                    PopupMenuItem(
+                      value: 'hapus',
+                      child: Row(children: [
+                        Icon(Icons.delete_outline_rounded,
+                            size: 18, color: AppColors.bahaya),
+                        SizedBox(width: 10),
+                        Text('Hapus',
+                            style: TextStyle(color: AppColors.bahaya)),
+                      ]),
+                    ),
                   ],
                 ),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

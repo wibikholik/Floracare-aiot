@@ -1,6 +1,11 @@
+// Simpan di: lib/screens/deteksi/detail_deteksi_screen.dart
 import 'package:flutter/material.dart';
+import '../../helper/app_colors.dart';
+import '../../helper/ui_helper.dart';
 import '../../models/deteksi_penyakit.dart';
 import '../../services/deteksi_penyakit_service.dart';
+import 'package:flutter_application_1/widget/deteksi_widgets.dart';
+import 'package:flutter_application_1/widget/section_card.dart';
 
 class DetailDeteksiScreen extends StatefulWidget {
   final DeteksiPenyakit deteksi;
@@ -17,90 +22,24 @@ class _DetailDeteksiScreenState extends State<DetailDeteksiScreen> {
   bool _sedangMenyimpan = false;
   bool _adaPerubahan = false;
 
-  static const _labelStatus = {
-    'sehat': 'Sehat',
-    'terindikasi_hama': 'Terindikasi hama',
-    'sakit': 'Sakit',
-    'tidak_yakin': 'Tidak yakin',
-  };
-
   @override
   void initState() {
     super.initState();
     _data = widget.deteksi;
   }
 
-  Color _warnaStatus(String status) {
-    switch (status) {
-      case 'sehat':
-        return Colors.green[700]!;
-      case 'terindikasi_hama':
-        return Colors.orange[800]!;
-      case 'sakit':
-        return Colors.red[700]!;
-      default:
-        return Colors.grey[700]!;
-    }
-  }
-
-  String _formatTanggal(DateTime? dt) {
-    if (dt == null) return '-';
-    final lokal = dt.toLocal();
-    final tgl = lokal.day.toString().padLeft(2, '0');
-    final bln = lokal.month.toString().padLeft(2, '0');
-    final thn = lokal.year;
-    final jam = lokal.hour.toString().padLeft(2, '0');
-    final mnt = lokal.minute.toString().padLeft(2, '0');
-    return '$tgl/$bln/$thn • $jam:$mnt';
-  }
-
   Future<void> _ubahStatusPenanganan(bool nilaiBaru) async {
-    final catatanCtrl = TextEditingController(text: _data.catatan ?? '');
-
-    final simpan = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          nilaiBaru ? 'Tandai Sudah Ditangani' : 'Batalkan Status Ditangani',
-        ),
-        content: TextField(
-          controller: catatanCtrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Catatan tindakan (opsional)',
-            hintText: 'Misal: Daun sakit sudah dipangkas & disemprot fungisida',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.green[700],
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-
-    if (simpan != true) return;
+    final catatanBaru = await showCatatanSheet(context,
+        selesai: nilaiBaru, catatanAwal: _data.catatan);
+    if (catatanBaru == null || !mounted) return;
 
     setState(() => _sedangMenyimpan = true);
-
     try {
-      final catatanBaru = catatanCtrl.text.trim();
       await _service.ubahStatus(
         _data.id,
         sudahDitangani: nilaiBaru,
         catatan: catatanBaru,
       );
-
       if (!mounted) return;
       setState(() {
         _data = DeteksiPenyakit(
@@ -120,19 +59,11 @@ class _DetailDeteksiScreenState extends State<DetailDeteksiScreen> {
         );
         _adaPerubahan = true;
       });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Status penanganan diperbarui')),
-      );
+      showAppSnack(context, 'Status penanganan diperbarui');
     } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) showAppSnack(context, e.message);
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tidak dapat terhubung ke server.')),
-      );
+      if (mounted) showAppSnack(context, 'Tidak dapat terhubung ke server.');
     } finally {
       if (mounted) setState(() => _sedangMenyimpan = false);
     }
@@ -142,55 +73,70 @@ class _DetailDeteksiScreenState extends State<DetailDeteksiScreen> {
     final yakin = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.cream,
+        icon: const Icon(Icons.delete_forever_rounded,
+            color: AppColors.bahaya, size: 36),
         title: const Text('Hapus Riwayat Deteksi'),
-        content: const Text('Riwayat analisis ini akan dihapus permanen?'),
+        content: const Text('Riwayat analisis ini akan dihapus permanen?',
+            textAlign: TextAlign.center),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child:
+                const Text('Batal', style: TextStyle(color: AppColors.muted)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red[700],
-              foregroundColor: Colors.white,
-            ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.bahaya),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Hapus'),
           ),
         ],
       ),
     );
-
-    if (yakin != true) return;
+    if (yakin != true || !mounted) return;
 
     setState(() => _sedangMenyimpan = true);
     try {
       await _service.hapus(_data.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Riwayat deteksi dihapus')),
-      );
+      showAppSnack(context, 'Riwayat deteksi dihapus');
       Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _sedangMenyimpan = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showAppSnack(context, e.message);
     } catch (_) {
       if (!mounted) return;
       setState(() => _sedangMenyimpan = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tidak dapat terhubung ke server.')),
-      );
+      showAppSnack(context, 'Tidak dapat terhubung ke server.');
     }
+  }
+
+  void _perbesarFoto() {
+    Navigator.push(
+      context,
+      fadeRoute(
+        Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+              backgroundColor: Colors.black, foregroundColor: Colors.white),
+          body: Center(
+            child: InteractiveViewer(
+              maxScale: 5,
+              child: Image.network(
+                _data.fotoUrl,
+                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image,
+                    color: Colors.white, size: 48),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final warna = _warnaStatus(_data.statusKondisi);
-    final labelKondisi =
-        _labelStatus[_data.statusKondisi] ?? _data.statusKondisi;
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -198,242 +144,190 @@ class _DetailDeteksiScreenState extends State<DetailDeteksiScreen> {
         Navigator.pop(context, _adaPerubahan);
       },
       child: Scaffold(
-        backgroundColor: Colors.grey[100],
-        appBar: AppBar(
-          backgroundColor: Colors.green[700],
-          foregroundColor: Colors.white,
-          title: const Text('Detail Analisis AI'),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              tooltip: 'Hapus Riwayat',
-              onPressed: _sedangMenyimpan ? null : _hapusRiwayat,
+        backgroundColor: AppColors.cream,
+        bottomNavigationBar: _tombolBawah(),
+        body: CustomScrollView(
+          slivers: [
+            _headerFoto(),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              sliver: SliverToBoxAdapter(
+                child: MunculHalus(
+                  child: Column(
+                    children: [
+                      KartuVonis(data: _data),
+                      KartuSaran(teks: _data.saranPenanganan),
+                      _kartuPenanganan(),
+                      CatatanAI(provider: _data.provider),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
+      ),
+    );
+  }
+
+  Widget _headerFoto() {
+    return SliverAppBar(
+      pinned: true,
+      expandedHeight: 300,
+      backgroundColor: AppColors.primary,
+      foregroundColor: Colors.white,
+      title: const Text('Detail Analisis AI',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.delete_outline_rounded),
+          tooltip: 'Hapus Riwayat',
+          onPressed: _sedangMenyimpan ? null : _hapusRiwayat,
+        ),
+      ],
+      flexibleSpace: FlexibleSpaceBar(
+        background: GestureDetector(
+          onTap: _data.fotoUrl.isEmpty ? null : _perbesarFoto,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Hero(
+                  tag: 'deteksi-${_data.id}',
+                  child: FotoDeteksi(_data.fotoUrl)),
+              // Gradasi agar judul tetap terbaca
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xB31D2620),
+                      Colors.transparent,
+                      Color(0x991D2620),
+                    ],
+                    stops: [0, 0.45, 1],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 14,
+                child: Row(
+                  children: [
+                    const Icon(Icons.schedule_rounded,
+                        size: 15, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(formatTanggal(_data.createdAt),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                    if (_data.fotoUrl.isNotEmpty)
+                      const Icon(Icons.zoom_out_map_rounded,
+                          size: 18, color: Colors.white),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kartuPenanganan() {
+    final selesai = _data.sudahDitangani;
+    final catatan = _data.catatan ?? '';
+
+    Widget langkah(String judul, String ket, bool aktif) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: AspectRatio(
-                aspectRatio: 4 / 3,
-                child: _data.fotoUrl.isNotEmpty
-                    ? Image.network(
-                        _data.fotoUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
-                          color: Colors.grey[300],
-                          child: const Center(
-                            child: Icon(Icons.broken_image,
-                                size: 48, color: Colors.grey),
-                          ),
-                        ),
-                      )
-                    : Container(
-                        color: Colors.grey[300],
-                        child: const Center(
-                          child: Icon(Icons.image_not_supported,
-                              size: 48, color: Colors.grey),
-                        ),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
+            Icon(
+                aktif
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                color: aktif ? AppColors.aman : AppColors.muted,
+                size: 22),
+            const SizedBox(width: 10),
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: warna.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
-                          border:
-                              Border.all(color: warna.withValues(alpha: 0.5)),
-                        ),
-                        child: Text(
-                          labelKondisi,
-                          style: TextStyle(
-                            color: warna,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        _formatTanggal(_data.createdAt),
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _data.hasilKlasifikasi,
-                    style: const TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  if (_data.namaTanamanTerdeteksi != null &&
-                      _data.namaTanamanTerdeteksi!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(Icons.eco, size: 16, color: Colors.green[700]),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Tanaman: ${_data.namaTanamanTerdeteksi!}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.green[800],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (_data.jenisMasalah != null &&
-                      _data.jenisMasalah!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Kategori Masalah: ${_data.jenisMasalah}',
-                      style: TextStyle(fontSize: 13, color: Colors.grey[700]),
-                    ),
-                  ],
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Tingkat Keyakinan AI',
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        '${_data.tingkatKeyakinan.toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: warna,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: (_data.tingkatKeyakinan / 100).clamp(0.0, 1.0),
-                      minHeight: 8,
-                      backgroundColor: Colors.grey[200],
-                      color: warna,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.medical_services_outlined,
-                          color: Colors.green[700], size: 20),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Saran Penanganan & Dosis Obat',
-                        style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 20),
-                  Text(
-                    (_data.saranPenanganan != null &&
-                            _data.saranPenanganan!.trim().isNotEmpty)
-                        ? _data.saranPenanganan!
-                        : 'Tidak ada saran penanganan khusus.',
-                    style: const TextStyle(
-                        fontSize: 14, height: 1.5, color: Colors.black87),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: Colors.green[700],
-                    title: const Text(
-                      'Sudah Ditangani',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-                    subtitle: Text(
-                      _data.sudahDitangani
-                          ? 'Tanaman sudah diberi tindakan perawatan'
-                          : 'Tandai jika perawatan sudah dilakukan',
-                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                    ),
-                    value: _data.sudahDitangani,
-                    onChanged: _sedangMenyimpan ? null : _ubahStatusPenanganan,
-                  ),
-                  if (_data.catatan != null && _data.catatan!.isNotEmpty) ...[
-                    const Divider(height: 16),
-                    Text(
-                      'Catatan Tindakan:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey[700],
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _data.catatan!,
+                  Text(judul,
                       style: const TextStyle(
-                          fontSize: 13, fontStyle: FontStyle.italic),
-                    ),
-                  ],
+                          fontWeight: FontWeight.w700, color: AppColors.ink)),
+                  Text(ket,
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.muted)),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Catatan: Hasil analisis dihasilkan oleh AI (${_data.provider ?? "Gemini"}) sebagai referensi awal penanganan tanaman.',
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
           ],
+        );
+
+    return SectionCard(
+      icon: Icons.task_alt_rounded,
+      title: 'Status Penanganan',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          langkah('Terdeteksi', formatTanggal(_data.createdAt), true),
+          Container(
+            width: 2,
+            height: 18,
+            margin: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+            color: selesai ? AppColors.aman : AppColors.field,
+          ),
+          langkah(
+            'Sudah ditangani',
+            selesai
+                ? 'Tanaman sudah diberi tindakan perawatan'
+                : 'Menunggu tindakan perawatan',
+            selesai,
+          ),
+          if (catatan.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                  color: AppColors.field,
+                  borderRadius: BorderRadius.circular(14)),
+              child: Text('Catatan tindakan:\n$catatan',
+                  style: const TextStyle(
+                      fontSize: 13, height: 1.5, color: AppColors.ink)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tombolBawah() {
+    final selesai = _data.sudahDitangani;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: FilledButton.icon(
+          style: selesai
+              ? gayaTombolUtama(AppColors.field).copyWith(
+                  foregroundColor:
+                      const WidgetStatePropertyAll(AppColors.ink))
+              : gayaTombolUtama(),
+          onPressed: _sedangMenyimpan
+              ? null
+              : () => _ubahStatusPenanganan(!selesai),
+          icon: _sedangMenyimpan
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(selesai ? Icons.undo_rounded : Icons.task_alt_rounded),
+          label:
+              Text(selesai ? 'Batalkan Status Ditangani' : 'Tandai Sudah Ditangani'),
         ),
       ),
     );

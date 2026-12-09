@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_application_1/helper/app_colors.dart';
+import 'package:flutter_application_1/helper/ui_helper.dart';
 import 'package:flutter_application_1/models/kategori_model.dart';
 import 'package:flutter_application_1/screens/tanaman/kategori/kategori_form_page.dart';
 import 'package:flutter_application_1/services/kategori_service.dart';
+import 'package:flutter_application_1/widget/empty_state.dart';
+import 'package:flutter_application_1/widget/status_badge.dart';
 
 class KategoriListView extends StatefulWidget {
   final VoidCallback? onDataChanged;
@@ -17,6 +21,8 @@ class KategoriListViewState extends State<KategoriListView> {
   List<Kategori> _daftarKategori = [];
   bool _isLoading = true;
   String? _pesanError;
+
+  // ───────────────────────── Logika (tidak diubah) ─────────────────────────
 
   @override
   void initState() {
@@ -46,20 +52,13 @@ class KategoriListViewState extends State<KategoriListView> {
 
   void _snack(String pesan, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(pesan),
-        backgroundColor: isError ? Colors.red[700] : null,
-      ),
-    );
+    showAppSnack(context, pesan);
   }
 
   Future<void> bukaForm({Kategori? kategori}) async {
     final berhasil = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => KategoriFormPage(kategori: kategori),
-      ),
+      MaterialPageRoute(builder: (_) => KategoriFormPage(kategori: kategori)),
     );
 
     if (berhasil == true) {
@@ -69,31 +68,13 @@ class KategoriListViewState extends State<KategoriListView> {
   }
 
   Future<void> _hapusKategori(Kategori kategori) async {
-    final yakin = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Kategori'),
-        content: Text(
-          'Hapus kategori "${kategori.nama}"? Tanaman di kategori ini tidak akan ikut terhapus.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
+    final yakin = await konfirmasiHapus(
+      context,
+      judul: 'Hapus kategori?',
+      pesan:
+          'Kategori "${kategori.nama}" akan dihapus. Tanaman di kategori ini tidak ikut terhapus.',
     );
-
-    if (yakin != true) return;
+    if (!yakin) return;
 
     try {
       final pesan = await _service.hapusKategori(kategori.id);
@@ -101,16 +82,16 @@ class KategoriListViewState extends State<KategoriListView> {
       await reload();
       widget.onDataChanged?.call();
     } catch (e) {
-      _snack(
-        e.toString().replaceFirst('Exception: ', ''),
-        isError: true,
-      );
+      _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
     }
   }
+
+  // ───────────────────────────── Tampilan ─────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
+      color: AppColors.primary,
       onRefresh: reload,
       child: _buildBody(),
     );
@@ -119,24 +100,21 @@ class KategoriListViewState extends State<KategoriListView> {
   Widget _buildBody() {
     if (_isLoading) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.green),
+        child: CircularProgressIndicator(color: AppColors.primary),
       );
     }
+
+    final tinggi = MediaQuery.of(context).size.height;
 
     if (_pesanError != null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                _pesanError!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
+          SizedBox(height: tinggi * 0.15),
+          EmptyState(
+            icon: Icons.cloud_off_rounded,
+            title: _pesanError!,
+            subtitle: 'Tarik ke bawah untuk coba lagi',
           ),
         ],
       );
@@ -146,12 +124,11 @@ class KategoriListViewState extends State<KategoriListView> {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
-          const Center(
-            child: Text(
-              'Belum ada data kategori.\nTekan "Tambah Kategori" untuk mulai.',
-              textAlign: TextAlign.center,
-            ),
+          SizedBox(height: tinggi * 0.12),
+          const EmptyState(
+            icon: Icons.category_rounded,
+            title: 'Belum ada kategori',
+            subtitle: 'Tekan "Tambah Kategori" untuk mulai',
           ),
         ],
       );
@@ -159,96 +136,93 @@ class KategoriListViewState extends State<KategoriListView> {
 
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       itemCount: _daftarKategori.length,
-      itemBuilder: (context, index) {
-        final item = _daftarKategori[index];
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
+      itemBuilder: (context, index) => _kartuKategori(_daftarKategori[index]),
+    );
+  }
+
+  Widget _kartuKategori(Kategori item) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.petal.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(Icons.category_rounded,
+                color: AppColors.petalDeep, size: 24),
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.purple.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.category, color: Colors.purple[700], size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.nama,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(item.nama,
                       style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
-                    ),
-                    if (item.deskripsi.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          item.deskripsi,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                        ),
-                      ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.purple[50],
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        '${item.tanamanCount} Tanaman',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.purple[700],
-                        ),
-                      ),
-                    ),
-                  ],
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink)),
                 ),
+                if (item.deskripsi.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(item.deskripsi,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.muted)),
+                  ),
+                const SizedBox(height: 10),
+                StatusBadge('${item.tanamanCount} tanaman'),
+              ],
+            ),
+          ),
+          PopupMenuButton<String>(
+            color: Colors.white,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            icon: const Icon(Icons.more_vert_rounded, color: AppColors.muted),
+            onSelected: (aksi) {
+              if (aksi == 'ubah') {
+                bukaForm(kategori: item);
+              } else if (aksi == 'hapus') {
+                _hapusKategori(item);
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'ubah',
+                child: Row(children: [
+                  Icon(Icons.edit_outlined, size: 18),
+                  SizedBox(width: 10),
+                  Text('Ubah'),
+                ]),
               ),
-              PopupMenuButton<String>(
-                onSelected: (aksi) {
-                  if (aksi == 'ubah') {
-                    bukaForm(kategori: item);
-                  } else if (aksi == 'hapus') {
-                    _hapusKategori(item);
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'ubah', child: Text('Ubah')),
-                  PopupMenuItem(value: 'hapus', child: Text('Hapus')),
-                ],
+              PopupMenuItem(
+                value: 'hapus',
+                child: Row(children: [
+                  Icon(Icons.delete_outline_rounded,
+                      size: 18, color: AppColors.bahaya),
+                  SizedBox(width: 10),
+                  Text('Hapus', style: TextStyle(color: AppColors.bahaya)),
+                ]),
               ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

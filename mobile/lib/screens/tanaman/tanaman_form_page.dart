@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_application_1/helper/app_colors.dart';
+import 'package:flutter_application_1/helper/ui_helper.dart';
 import 'package:flutter_application_1/models/kategori_model.dart';
 import 'package:flutter_application_1/models/tanaman_model.dart';
 import 'package:flutter_application_1/models/zona_model.dart';
 import 'package:flutter_application_1/services/kategori_service.dart';
 import 'package:flutter_application_1/services/tanaman_service.dart';
 import 'package:flutter_application_1/services/zona_service.dart';
+import 'package:flutter_application_1/widget/app_form.dart';
+import 'package:flutter_application_1/widget/auth_button.dart';
 
 class TanamanFormPage extends StatefulWidget {
   final Tanaman? tanaman;
@@ -43,6 +47,8 @@ class _TanamanFormPageState extends State<TanamanFormPage> {
     'perlu disiram',
     'terserang hama',
   ];
+
+  // ───────────────────────── Logika (tidak diubah) ─────────────────────────
 
   @override
   void initState() {
@@ -132,182 +138,125 @@ class _TanamanFormPageState extends State<TanamanFormPage> {
           : await _tanamanService.tambahTanaman(body);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(pesan)),
-      );
+      showAppSnack(context, pesan);
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-          backgroundColor: Colors.red[700],
-        ),
-      );
+      showAppSnack(context, e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
+  // ───────────────────────────── Tampilan ─────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.green[700],
-        foregroundColor: Colors.white,
-        title: Text(_isEdit ? 'Ubah Tanaman' : 'Tambah Tanaman'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  controller: _namaController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Tanaman *',
-                    hintText: 'Contoh: Monstera Deliciosa',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Nama tanaman wajib diisi';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                if (_isLoadingDropdown)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(
-                      child: LinearProgressIndicator(color: Colors.green),
-                    ),
-                  )
-                else ...[
-                  DropdownButtonFormField<int?>(
-                    initialValue: _selectedZonaId,
-                    decoration: const InputDecoration(
-                      labelText: 'Zona Penempatan',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('-- Tanpa Zona --'),
-                      ),
-                      ..._daftarZona.map(
-                        (z) => DropdownMenuItem<int?>(
-                          value: z.id,
-                          child: Text(z.nama),
-                        ),
-                      ),
-                    ],
-                    onChanged: (nilai) {
-                      setState(() => _selectedZonaId = nilai);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<int?>(
-                    initialValue: _selectedKategoriId,
-                    decoration: const InputDecoration(
-                      labelText: 'Kategori Tanaman',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('-- Tanpa Kategori --'),
-                      ),
-                      ..._daftarKategori.map(
-                        (k) => DropdownMenuItem<int?>(
-                          value: k.id,
-                          child: Text(k.nama),
-                        ),
-                      ),
-                    ],
-                    onChanged: (nilai) {
-                      setState(() => _selectedKategoriId = nilai);
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                TextFormField(
-                  controller: _jenisController,
-                  decoration: const InputDecoration(
-                    labelText: 'Jenis / Varietas',
-                    hintText: 'Contoh: Variegata / Aglaonema Red',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _lokasiController,
-                  decoration: const InputDecoration(
-                    labelText: 'Detail Posisi / Nomor Sampel',
-                    hintText: 'Contoh: Sampel 1 - Rak Kiri',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedStatus,
-                  decoration: const InputDecoration(
-                    labelText: 'Status Tanaman',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: _pilihanStatus
-                      .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                      .toList(),
-                  onChanged: (nilai) {
-                    if (nilai != null) {
-                      setState(() => _selectedStatus = nilai);
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _catatanController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Catatan Perawatan',
-                    hintText: 'Contoh: Batas kelembapan min 45%, siram pagi hari',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  height: 48,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green[700],
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _isSubmitting ? null : _simpan,
-                    child: _isSubmitting
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(_isEdit ? 'Simpan Perubahan' : 'Simpan Tanaman'),
-                  ),
-                ),
-              ],
+    return FormScaffold(
+      title: _isEdit ? 'Ubah Tanaman' : 'Tambah Tanaman',
+      subtitle: _isEdit
+          ? 'Perbarui data tanaman di toko'
+          : 'Isi data tanaman yang akan dipantau',
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _namaController,
+              label: 'Nama tanaman *',
+              hint: 'Contoh: Monstera Deliciosa',
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Nama tanaman wajib diisi';
+                }
+                return null;
+              },
             ),
-          ),
+            const SizedBox(height: 18),
+            if (_isLoadingDropdown)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: LinearProgressIndicator(
+                  color: AppColors.primary,
+                  backgroundColor: AppColors.field,
+                ),
+              )
+            else ...[
+              AppDropdown<int?>(
+                label: 'Zona penempatan',
+                value: _selectedZonaId,
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('Tanpa zona'),
+                  ),
+                  ..._daftarZona.map(
+                    (z) => DropdownMenuItem<int?>(
+                      value: z.id,
+                      child: Text(z.nama),
+                    ),
+                  ),
+                ],
+                onChanged: (nilai) => setState(() => _selectedZonaId = nilai),
+              ),
+              const SizedBox(height: 18),
+              AppDropdown<int?>(
+                label: 'Kategori tanaman',
+                value: _selectedKategoriId,
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('Tanpa kategori'),
+                  ),
+                  ..._daftarKategori.map(
+                    (k) => DropdownMenuItem<int?>(
+                      value: k.id,
+                      child: Text(k.nama),
+                    ),
+                  ),
+                ],
+                onChanged: (nilai) =>
+                    setState(() => _selectedKategoriId = nilai),
+              ),
+              const SizedBox(height: 18),
+            ],
+            AppTextField(
+              controller: _jenisController,
+              label: 'Jenis / varietas',
+              hint: 'Contoh: Variegata / Aglaonema Red',
+            ),
+            const SizedBox(height: 18),
+            AppTextField(
+              controller: _lokasiController,
+              label: 'Detail posisi / nomor sampel',
+              hint: 'Contoh: Sampel 1 - Rak Kiri',
+            ),
+            const SizedBox(height: 18),
+            AppDropdown<String>(
+              label: 'Status tanaman',
+              value: _selectedStatus,
+              items: _pilihanStatus
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                  .toList(),
+              onChanged: (nilai) {
+                if (nilai != null) setState(() => _selectedStatus = nilai);
+              },
+            ),
+            const SizedBox(height: 18),
+            AppTextField(
+              controller: _catatanController,
+              label: 'Catatan perawatan',
+              hint: 'Contoh: Batas kelembapan min 45%, siram pagi hari',
+              maxLines: 3,
+            ),
+            const SizedBox(height: 28),
+            AuthButton(
+              text: _isEdit ? 'Simpan perubahan' : 'Simpan tanaman',
+              onPressed: _simpan,
+              isLoading: _isSubmitting,
+            ),
+          ],
         ),
       ),
     );

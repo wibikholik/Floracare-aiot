@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_application_1/helper/ui_helper.dart';
 import 'package:flutter_application_1/models/kategori_model.dart';
 import 'package:flutter_application_1/services/kategori_service.dart';
+import 'package:flutter_application_1/widget/app_form.dart';
+import 'package:flutter_application_1/widget/auth_button.dart';
 
 class KategoriFormPage extends StatefulWidget {
   final Kategori? kategori;
@@ -20,6 +23,8 @@ class _KategoriFormPageState extends State<KategoriFormPage> {
   bool _isSubmitting = false;
 
   bool get _isEdit => widget.kategori != null;
+
+  // ───────────────────────── Logika (tidak diubah) ─────────────────────────
 
   @override
   void initState() {
@@ -57,93 +62,53 @@ class _KategoriFormPageState extends State<KategoriFormPage> {
           : await _service.tambahKategori(body);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(pesan)),
-      );
+      showAppSnack(context, pesan);
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-          backgroundColor: Colors.red[700],
-        ),
-      );
+      showAppSnack(context, e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
+  // ───────────────────────────── Tampilan ─────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.green[700],
-        foregroundColor: Colors.white,
-        title: Text(_isEdit ? 'Ubah Kategori' : 'Tambah Kategori'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextFormField(
-                  controller: _namaController,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Kategori *',
-                    hintText: 'Contoh: Tanaman Hias Daun',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Nama kategori wajib diisi';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _deskripsiController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Deskripsi / Keterangan',
-                    hintText: 'Contoh: Kelompok tanaman hias berdaun lebar',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  height: 48,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green[700],
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _isSubmitting ? null : _simpan,
-                    child: _isSubmitting
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(_isEdit ? 'Simpan Perubahan' : 'Simpan Kategori'),
-                  ),
-                ),
-              ],
+    return FormScaffold(
+      title: _isEdit ? 'Ubah Kategori' : 'Tambah Kategori',
+      subtitle: 'Kelompokkan tanaman agar mudah dicari',
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _namaController,
+              label: 'Nama kategori *',
+              hint: 'Contoh: Tanaman Hias Daun',
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Nama kategori wajib diisi';
+                }
+                return null;
+              },
             ),
-          ),
+            const SizedBox(height: 18),
+            AppTextField(
+              controller: _deskripsiController,
+              label: 'Deskripsi / keterangan',
+              hint: 'Contoh: Kelompok tanaman hias berdaun lebar',
+              maxLines: 3,
+            ),
+            const SizedBox(height: 28),
+            AuthButton(
+              text: _isEdit ? 'Simpan perubahan' : 'Simpan kategori',
+              onPressed: _simpan,
+              isLoading: _isSubmitting,
+            ),
+          ],
         ),
       ),
     );
